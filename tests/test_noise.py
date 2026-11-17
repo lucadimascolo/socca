@@ -512,7 +512,6 @@ class TestNormalFourier:
         cube = rng.normal(size=(50, 8, 8))
         n = noise.NormalFourier(cube=cube, covmodel="banded", radius=3)
 
-        assert n.chol_banded.shape[1] == 64
         assert n.chol_rows.shape == (64, n.bandwidth)
         assert n.chol_diag.shape == (64,)
         assert bool(jp.all(jp.isfinite(n.chol_diag)))

@@ -476,11 +476,16 @@ class NormalFourier:
         Image mask array. This is set when the model is called.
     covmodel : str
         Covariance treatment: 'diagonal' (default) or 'banded'.
-    chol_banded : jax.numpy.ndarray
-        Banded Cholesky factor of the non-diagonal covariance. Only set
-        when ``covmodel='banded'``.
+    chol_rows : jax.numpy.ndarray
+        Sub-diagonal rows of the banded Cholesky factor of the non-diagonal
+        covariance, arranged for the sequential solve. Only set when
+        ``covmodel='banded'``.
+    chol_diag : jax.numpy.ndarray
+        Diagonal of the banded Cholesky factor. Only set when
+        ``covmodel='banded'``.
     bandwidth : int
-        Bandwidth of ``chol_banded``. Only set when ``covmodel='banded'``.
+        Bandwidth of the Cholesky factor. Only set when
+        ``covmodel='banded'``.
     norm_full : float
         Normalization constant for the banded log-pdf. Only set when
         ``covmodel='banded'``.
@@ -873,6 +878,14 @@ class NormalFourier:
         ab = np.zeros((bandwidth_bound + 1, n))
         max_row = 0
 
+        pn_shifts = {
+            (vy, vx): np.roll(np.roll(p_n, vy, axis=0), vx, axis=1)[
+                :, :kx_half
+            ]
+            for vy in range(-radius_y, radius_y + 1)
+            for vx in range(-radius_x, radius_x + 1)
+        }
+
         for dy in offsets_y:
             for dx in offsets_x:
                 gamma = np.zeros((ny, kx_half), dtype=complex)
@@ -881,15 +894,11 @@ class NormalFourier:
                     for vx in offsets_x:
                         wv = w[vy % ny, vx % nx]
                         wv_delta = w[(vy + dy) % ny, (vx + dx) % nx]
-                        pn_shift = np.roll(
-                            np.roll(p_n, vy, axis=0), vx, axis=1
-                        )[:, :kx_half]
+                        pn_shift = pn_shifts[vy, vx]
                         gamma += wv * np.conj(wv_delta) * pn_shift
 
                         w_neg_v = w[(-vy) % ny, (-vx) % nx]
-                        pn_shift2 = np.roll(
-                            np.roll(p_n, -vy, axis=0), -vx, axis=1
-                        )[:, :kx_half]
+                        pn_shift2 = pn_shifts[-vy, -vx]
                         iy2 = (2 * ky_grid + dy + vy) % ny
                         ix2 = (2 * kx_grid + dx + vx) % nx
                         pival += w_neg_v * pn_shift2 * w[iy2, ix2]
@@ -1000,7 +1009,6 @@ class NormalFourier:
         self.covmodel = "banded"
         self.radius = radius
         self.bandwidth = bandwidth
-        self.chol_banded = jp.asarray(chol)
         self.chol_rows = jp.asarray(chol_rows)
         self.chol_diag = jp.asarray(chol[0])
         self.norm_full = n * float(np.log(2.00 * np.pi)) + 2.00 * float(
