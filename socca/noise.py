@@ -12,7 +12,7 @@ import warnings
 
 from astropy.convolution import convolve, CustomKernel
 from astropy.io import fits
-from scipy.linalg import cholesky_banded
+from scipy.linalg import cho_solve, cholesky_banded
 from scipy.stats import median_abs_deviation
 
 from .pool.mpi import MPI_RANK
@@ -224,16 +224,73 @@ class Normal:
 
 # Correlated multi-variate normal noise
 # ========================================================
+def _shrunk_covariance(cube, shrink=None):
+    """
+    Estimate a pixel covariance from noise realizations, with shrinkage.
+
+    The sample covariance is shrunk towards its diagonal,
+    C = (1 - shrink) S + shrink diag(S), which is positive definite for any
+    shrink > 0. If shrink is None, the optimal value is estimated from the
+    realizations (Schafer & Strimmer 2005, Stat. Appl. Genet. Mol. Biol.,
+    4, 32; target D, estimated on the correlations).
+
+    Parameters
+    ----------
+    cube : array_like
+        Noise realizations, shape (nreal, ny, nx).
+    shrink : float or None, optional
+        Shrinkage intensity in [0, 1]. Default is None (estimated).
+
+    Returns
+    -------
+    cov : numpy.ndarray
+        Covariance matrix, shape (ny * nx, ny * nx).
+    shrink : float
+        Shrinkage intensity used.
+    """
+    x = np.asarray(cube, dtype=float).reshape(np.shape(cube)[0], -1)
+    n = x.shape[0]
+    if n < 3:
+        raise ValueError(f"At least 3 noise realizations are needed, not {n}.")
+    if not np.all(np.isfinite(x)):
+        raise ValueError("The noise cube has non-finite values.")
+    const = np.ptp(x, axis=0) == 0
+    if np.any(const):
+        raise ValueError(
+            f"{np.count_nonzero(const)} pixels are constant in the noise cube."
+        )
+    x = x - x.mean(axis=0)
+    var = np.sum(x**2, axis=0) / (n - 1)
+    if shrink is None:
+        # sums over pixel pairs i != j, via the nreal x nreal Gram matrix
+        z = x / np.sqrt(var)
+        z2 = z**2
+        w2 = np.sum((z @ z.T) ** 2) - np.sum(np.sum(z2, axis=0) ** 2)
+        zz = np.sum(np.sum(z2, axis=1) ** 2) - np.sum(z2**2)
+        num = (zz - w2 / n) / (n - 1) ** 3
+        shrink = float(np.clip(num / (w2 / (n - 1) ** 2 / n), 0, 1))
+    else:
+        shrink = float(shrink)
+        if not 0 <= shrink <= 1:
+            raise ValueError(f"shrink must be in [0, 1], not {shrink}.")
+    cov = x.T @ x
+    cov *= (1 - shrink) / (n - 1)
+    np.fill_diagonal(cov, var)
+    return cov, shrink
+
+
 class NormalCorrelated:
     """
     Noise model with correlated multi-variate normal distribution.
 
     Attributes
     ----------
-    cov : jax.numpy.ndarray
-        Covariance matrix of the noise.
+    cov : numpy.ndarray
+        Covariance matrix of the noise over all pixels.
     icov : jax.numpy.ndarray
-        Inverse of the covariance matrix.
+        Inverse of the covariance matrix over the valid pixels.
+    shrink : float or None
+        Shrinkage intensity used when estimating cov from a cube.
     norm : float
         Normalization factor for the log-likelihood.
     data : jax.numpy.ndarray
@@ -249,71 +306,69 @@ class NormalCorrelated:
         Parameters
         ----------
         cov : array_like, optional
-            Covariance matrix. If not provided, computed from cube.
+            Covariance matrix over all pixels, shape (npix, npix).
         icov : array_like, optional
-            Inverse covariance matrix. If provided, used directly.
+            Inverse covariance matrix over all pixels. If provided, used
+            instead of cov and cube.
         cube : array_like, optional
-            3D array of noise realizations. First dimension is the number
-            of realizations. Used to compute covariance if cov is None.
+            3D array of noise realizations, shape (nreal, ny, nx). Used to
+            estimate the covariance if neither cov nor icov is given.
         **kwargs : dict
             Additional keyword arguments:
 
-            - smooth : int, optional
-                Number of smoothing iterations for covariance matrix.
-                Default is 3.
-            - kernel : array_like, optional
-                Custom smoothing kernel. If None, uses a 5-point stencil.
+            - shrink : float, optional
+                Shrinkage of the covariance estimated from cube towards its
+                diagonal, in [0, 1]. Default is None, which estimates the
+                optimal value from the realizations.
         """
-        if icov is not None:
-            self.cov = None
-            self.icov = jp.asarray(icov.astype(float))
-
-            if cov is not None:
+        for key in ("smooth", "kernel"):
+            if key in kwargs:
                 warnings.warn(
-                    "Both covariance and inverse covariance matrix provided. \
-                            Using inverse covariance matrix."
+                    f"'{key}' is no longer supported and is ignored; the "
+                    "covariance estimated from a cube is regularized by "
+                    "shrinkage instead (see 'shrink')."
                 )
 
+        self.shrink = None
+        if icov is not None:
+            if cov is not None or cube is not None:
+                warnings.warn(
+                    "Inverse covariance matrix provided together with a "
+                    "covariance matrix or noise cube. Using the inverse "
+                    "covariance matrix."
+                )
+            cov = np.linalg.inv(np.asarray(icov, dtype=float))
+        elif cov is not None:
             if cube is not None:
                 warnings.warn(
-                    "Both inverse covariance matrix and noise cube provided. \
-                            Using inverse covariance matrix."
+                    "Both covariance matrix and noise cube provided. "
+                    "Using covariance matrix."
+                )
+            cov = np.asarray(cov, dtype=float)
+        elif cube is not None:
+            cov, self.shrink = _shrunk_covariance(
+                cube, kwargs.get("shrink", None)
+            )
+            if np.shape(cube)[0] < cov.shape[0]:
+                warnings.warn(
+                    "Fewer noise realizations than pixels: the estimated "
+                    "covariance relies on shrinkage, and parameter "
+                    "uncertainties can be off by a factor of 1.5 or more; "
+                    "check them on simulated data."
                 )
         else:
-            if cube is not None and cov is None:
-                cov = np.cov(cube.reshape(cube.shape[0], -1), rowvar=True)
+            raise ValueError(
+                "Either a covariance matrix, its inverse, or a noise "
+                "realization cube must be provided."
+            )
 
-                smooth = kwargs.get("smooth", 3)
-                if smooth > 0:
-                    kernel = kwargs.get("kernel", None)
-                    if kernel is None:
-                        kernel = (
-                            np.array(
-                                [
-                                    [0.00, 1.00, 0.00],
-                                    [1.00, 1.00, 1.00],
-                                    [0.00, 1.00, 0.00],
-                                ]
-                            )
-                            / 5.00
-                        )
-                        kernel = CustomKernel(kernel)
-
-                    for _ in range(smooth):
-                        cov = jp.array(convolve(cov, kernel, boundary="wrap"))
-            elif cov is not None and cube is not None:
-                warnings.warn(
-                    "Both covariance matrix and noise cube provided. \
-                            Using covariance matrix."
-                )
-            elif cov is None and cube is None:
-                raise ValueError(
-                    "Either covariance matrix or noise realization cube "
-                    "must be provided."
-                )
-
-            self.cov = jp.asarray(cov.astype(float))
-            self.icov = jp.linalg.inv(self.cov)
+        self.cov = 0.50 * (cov + cov.T)
+        try:
+            np.linalg.cholesky(self.cov)
+        except np.linalg.LinAlgError:
+            raise ValueError(
+                "The noise covariance matrix is not positive definite."
+            ) from None
 
     #   Set up noise model
     #   --------------------------------------------------------
@@ -321,9 +376,8 @@ class NormalCorrelated:
         """
         Set up the correlated noise model with data and mask.
 
-        Processes the input data and mask, computes normalization for the
-        multivariate normal distribution, and creates the log probability
-        density function using the covariance/inverse covariance matrix.
+        Restricts the covariance to the valid pixels, factorizes it, and
+        creates the log probability density function.
 
         Parameters
         ----------
@@ -332,17 +386,15 @@ class NormalCorrelated:
         mask : array_like
             Binary mask array (1=valid, 0=masked). Pixels where mask==0
             are excluded from likelihood calculations.
-
-        Notes
-        -----
-        - Computes normalization constant from inverse covariance determinant
-        - Creates lambda function that accounts for pixel correlations
-        - Uses quadratic form with inverse covariance for log-likelihood
         """
         self.mask = jp.array(mask == 1.00)
         self.data = jp.array(data).at[self.mask].get()
 
-        self.norm = -float(jp.linalg.slogdet(self.icov / 2.00 / jp.pi)[1])
+        valid = np.asarray(self.mask).ravel()
+        chol = np.linalg.cholesky(self.cov[np.ix_(valid, valid)])
+        self.icov = jp.asarray(cho_solve((chol, True), np.eye(chol.shape[0])))
+        logdet = 2.00 * np.sum(np.log(np.diag(chol)))
+        self.norm = float(logdet + chol.shape[0] * np.log(2.00 * np.pi))
         self.logpdf = lambda xs: (
             self._logpdf(xs, self.data, self.icov) - 0.50 * self.norm
         )

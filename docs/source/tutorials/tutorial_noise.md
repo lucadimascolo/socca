@@ -39,7 +39,7 @@ These can be provided either as scalar values (assuming homogeneous noise levels
 ## `NormalCorrelated`: correlated normal noise
 The `NormalCorrelated` noise model generalizes the uncorrelated Gaussian case by allowing for for spatial correlations between different pixels. The noise correlations are described explicitly through a full covariance matrix defined on the flattened data vector.
 
-In this case, information about the covariance structure of the noise must always be provided explicitly when instantiating the model. This can be done by providing the full covariance matrix via the `cov` argument, or directly its inverse via the `icov` argument. In the former case, the inverse covariance matrix is computed internally using `jax.numpy.linalg.inv`. The inverse covariance matrix is used directly when evaluating the (normalized) likelihood.
+In this case, information about the covariance structure of the noise must always be provided explicitly when instantiating the model. This can be done by providing the full covariance matrix via the `cov` argument, or directly its inverse via the `icov` argument. The covariance must be positive definite, which is checked at initialization. When evaluating the (normalized) likelihood, the covariance is restricted to the unmasked pixels and then factorized (via a Cholesky decomposition), so that masked pixels are marginalized over correctly.
 
 ```python
 >>> from socca.noise import NormalCorrelated
@@ -60,7 +60,11 @@ Alternatively, `NormalCorrelated` offers the possibility of estimating the noise
 >>> noise = NormalCorrelated(cube=noise_realizations)
 ```
 
-Here, `noise_realizations` should be a 3D `jax.numpy` array of shape `(nr,nx,ny)`, where `nr` is the number of independent noise maps available. Once computed, the covariance matrix is smoothed using a simple convolutional kernel to reduce the impact of noise fluctuations. The amount of smoothing can be controlled via the `smooth` argument, denoting the number of iterations of the smoothing operation. By default, it is performed 3 times, using a simple 5-point stencil kernel. A custom smoothing kernel can also be provided via the `kernel` argument.
+Here, `noise_realizations` should be a 3D array of shape `(nr,ny,nx)`, where `nr` is the number of independent noise maps available. The sample covariance of a finite set of realizations is noisy, and singular whenever there are fewer realizations than pixels. It is therefore shrunk towards its diagonal, $C = (1-\lambda)\,S + \lambda\,\mathrm{diag}(S)$, which is positive definite for any $\lambda > 0$. By default, the shrinkage intensity $\lambda$ is estimated from the realizations themselves ([Schäfer & Strimmer 2005](https://doi.org/10.2202/1544-6115.1175)), and it decreases as more realizations are provided; it can also be set explicitly via the `shrink` argument, and the value used is stored in the `shrink` attribute.
+
+```{note}
+An estimated covariance carries the sampling noise of the realizations, and this usually makes parameter uncertainties too small: by about 10% with ten times more realizations than pixels, 30% with twice as many, a factor of about 1.5 with as many, 2 or more with fewer than a third as many, and up to 10 with only a handful (**``socca``** warns with fewer realizations than pixels). For very smooth noise, they can instead come out too large. Check the uncertainties on simulated data; for stationary noise, `NormalFourier` needs far fewer realizations.
+```
 
 ```{warning}
 This noise model explicitly evaluates the likelihood using the full inverse covariance matrix and, therefore, is generally computationally more expensive than the uncorrelated `Normal` noise model.

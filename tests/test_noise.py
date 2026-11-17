@@ -230,14 +230,16 @@ class TestNormalCorrelated:
         """Test initialization with inverse covariance matrix."""
         icov = np.eye(16)
         n = noise.NormalCorrelated(icov=icov)
-        assert n.icov is not None
-        assert n.cov is None
+        np.testing.assert_allclose(n.cov, np.linalg.inv(icov))
+        n(jp.zeros((4, 4)), jp.ones((4, 4)))
+        np.testing.assert_allclose(n.icov, icov)
 
     def test_initialization_with_cov(self):
         """Test initialization with covariance matrix."""
         cov = np.eye(16)
         n = noise.NormalCorrelated(cov=cov)
         assert n.cov is not None
+        n(jp.zeros((4, 4)), jp.ones((4, 4)))
         assert n.icov is not None
 
     def test_initialization_with_cube(self):
@@ -246,11 +248,12 @@ class TestNormalCorrelated:
         cube = np.random.normal(0, 1, (100, 4, 4))
         n = noise.NormalCorrelated(cube=cube)
         assert n.cov is not None
+        n(jp.zeros((4, 4)), jp.ones((4, 4)))
         assert n.icov is not None
 
     def test_no_input_raises_error(self):
         """Test that missing inputs raise ValueError."""
-        with pytest.raises(ValueError, match="Either covariance matrix"):
+        with pytest.raises(ValueError, match="Either a covariance matrix"):
             noise.NormalCorrelated()
 
     def test_icov_takes_precedence(self):
@@ -259,7 +262,31 @@ class TestNormalCorrelated:
         icov = np.eye(4)
         with pytest.warns(UserWarning):
             n = noise.NormalCorrelated(cov=cov, icov=icov)
-        np.testing.assert_array_equal(n.icov, icov)
+        n(jp.zeros((2, 2)), jp.ones((2, 2)))
+        np.testing.assert_allclose(n.icov, icov)
+
+    @pytest.mark.parametrize(
+        "cube, kwargs, match",
+        [
+            (np.ones((2, 4, 4)), {}, "At least 3"),
+            (np.full((5, 4, 4), np.nan), {}, "non-finite"),
+            (np.full((5, 4, 4), 0.1), {}, "constant"),
+            (None, {"shrink": 1.5}, "shrink must be"),
+            (None, {"shrink": -0.1}, "shrink must be"),
+        ],
+    )
+    def test_bad_cube_inputs_raise(self, cube, kwargs, match):
+        """Unusable cubes and shrinkage values raise clearly."""
+        if cube is None:
+            cube = np.random.default_rng(0).normal(size=(50, 4, 4))
+        with pytest.raises(ValueError, match=match):
+            noise.NormalCorrelated(cube=cube, **kwargs)
+
+    def test_few_realizations_warn(self):
+        """Fewer realizations than pixels warn about the uncertainties."""
+        cube = np.random.default_rng(0).normal(size=(10, 4, 4))
+        with pytest.warns(UserWarning, match="simulated data"):
+            noise.NormalCorrelated(cube=cube)
 
     def test_call_sets_up_model(self):
         """Test __call__ sets up the noise model correctly."""
