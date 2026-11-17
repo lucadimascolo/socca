@@ -1,5 +1,6 @@
 """Tests for socca.noise module."""
 
+import jax
 import jax.numpy as jp
 import numpy as np
 import pytest
@@ -264,6 +265,20 @@ class TestNormalCorrelated:
             n = noise.NormalCorrelated(cov=cov, icov=icov)
         n(jp.zeros((2, 2)), jp.ones((2, 2)))
         np.testing.assert_allclose(n.icov, icov)
+
+    @pytest.mark.parametrize(
+        "make",
+        [
+            lambda: noise.NormalCorrelated(cov=np.eye(64)),
+        ],
+    )
+    def test_logpdf_keeps_arrays_as_arguments(self, make):
+        """The compiled logpdf takes the noise arrays as arguments."""
+        n = make()
+        n(np.zeros((8, 8)), np.ones((8, 8)))
+        jaxpr = jax.make_jaxpr(n.logpdf)(jp.zeros(64)).jaxpr
+        (eqn,) = [e for e in jaxpr.eqns if "jaxpr" in e.params]
+        assert not eqn.params["jaxpr"].consts
 
     @pytest.mark.parametrize(
         "cube, kwargs, match",

@@ -130,6 +130,12 @@ class fitter:
 
         self.plot = Plotter(self)
 
+        if hasattr(self.img.noise, "logpdf_pure"):
+            self._noise_pure = self.img.noise.logpdf_pure
+            self._noise_args = dict(self.img.noise.logpdf_args)
+        else:
+            self._noise_pure, self._noise_args = self.pdfnoise, {}
+
         self._doresp = bool(~jp.all(self.img.response == 1.00))
         self._doexp = bool(~jp.all(self.img.exposure == 1.00))
 
@@ -185,7 +191,6 @@ class fitter:
 
     #   Compute log-likelihood
     #   --------------------------------------------------------
-    @partial(jax.jit, static_argnames=["self"])
     def _log_likelihood(self, pp):
         """
         Compute the log-likelihood for given parameters.
@@ -207,17 +212,25 @@ class fitter:
 
         Notes
         -----
-        This method is JIT-compiled with JAX for performance. The mask
-        is applied to select valid pixels before computing the likelihood.
-        The noise PDF is evaluated using the parameters xs (model data)
-        and xr (raw model data) extracted from pdfkwarg.
+        The mask is applied to select valid pixels before computing the
+        likelihood. The noise arrays, taken when the fitter is created, are
+        passed to the compiled likelihood as arguments, so they are neither
+        embedded in the compiled code nor duplicated in memory.
         """
+        return self._log_likelihood_args(pp, self._noise_args)
+
+    @partial(jax.jit, static_argnames=["self"])
+    def _log_likelihood_args(self, pp, args):
+        """Log-likelihood with the noise arrays passed as arguments."""
         xr, xs, _, neg = self._getmodel(pp)
 
-        xs = xs.at[self.mask].get()
-        xr = xr.at[self.mask].get()
-        local_vars = {"xs": xs, "xr": xr}
-        pdf = self.pdfnoise(**{key: local_vars[key] for key in self.pdfkwarg})
+        local_vars = {
+            "xs": xs.at[self.mask].get(),
+            "xr": xr.at[self.mask].get(),
+        }
+        pdf = self._noise_pure(
+            *[local_vars[key] for key in self.pdfkwarg], **args
+        )
         return jp.where(jp.any(neg == 1), -jp.inf, pdf)
 
     #   Prior probability distribution
@@ -436,8 +449,9 @@ class fitter:
             raise ValueError(f"Unknown sampling method: {self.method}")
 
         self.logz_data = self.img.data.at[self.mask].get()
-        self.logz_data = self.pdfnoise(
-            **{key: jp.zeros(self.logz_data.shape) for key in self.pdfkwarg}
+        self.logz_data = self._noise_pure(
+            *[jp.zeros(self.logz_data.shape) for key in self.pdfkwarg],
+            **self._noise_args,
         )
         self.logz_data = self.logz_data.sum()
 

@@ -4,6 +4,8 @@ from .utils import _img_loader, _reduce_axes
 
 import numbers
 
+from functools import partial
+
 import jax
 import jax.numpy as jp
 import numpy as np
@@ -395,9 +397,19 @@ class NormalCorrelated:
         self.icov = jp.asarray(cho_solve((chol, True), np.eye(chol.shape[0])))
         logdet = 2.00 * np.sum(np.log(np.diag(chol)))
         self.norm = float(logdet + chol.shape[0] * np.log(2.00 * np.pi))
-        self.logpdf = lambda xs: (
-            self._logpdf(xs, self.data, self.icov) - 0.50 * self.norm
-        )
+        self.logpdf_pure = type(self)._logpdf_norm
+        self.logpdf_args = {
+            "data": self.data,
+            "icov": self.icov,
+            "norm": jp.asarray(self.norm),
+        }
+        logpdf, args = jax.jit(self.logpdf_pure), self.logpdf_args
+        self.logpdf = lambda xs: logpdf(xs, **args)
+
+    @classmethod
+    def _logpdf_norm(cls, x, data, icov, norm):
+        """Compute the normalized log probability, with arrays as arguments."""
+        return cls._logpdf(x, data, icov) - 0.50 * norm
 
     #   Noise log-pdf/likelihood function
     #   --------------------------------------------------------
@@ -430,7 +442,7 @@ class NormalCorrelated:
         The normalization constant is added separately in __call__().
         """
         res = x - data
-        return -0.50 * jp.einsum("i,ij,j->", res, icov, res)
+        return -0.50 * res @ (icov @ res)
 
 
 # Fourier-space independent noise
@@ -1042,22 +1054,21 @@ class NormalFourier:
             )
 
         if self.covmodel == "banded":
-
-            def _logpdf_full(xs):
-                return self._logpdf_full(
-                    xs,
-                    self.data,
-                    self.mask,
-                    self.apod,
-                    self.dof_ky,
-                    self.dof_kx,
-                    self.dof_is_im,
-                    self.chol_rows,
-                    self.chol_diag,
-                    self.norm_full,
-                )
-
-            self.logpdf = jax.jit(_logpdf_full)
+            self.logpdf_pure = partial(
+                type(self)._logpdf_full, dmask=self.mask
+            )
+            self.logpdf_args = {
+                "data": self.data,
+                "apod": self.apod,
+                "dof_ky": self.dof_ky,
+                "dof_kx": self.dof_kx,
+                "dof_is_im": self.dof_is_im,
+                "chol_rows": self.chol_rows,
+                "chol_diag": self.chol_diag,
+                "norm_full": self.norm_full,
+            }
+            logpdf, args = jax.jit(self.logpdf_pure), self.logpdf_args
+            self.logpdf = lambda xs: logpdf(xs, **args)
             return
 
         self.cmask = self.icov != 0.00
