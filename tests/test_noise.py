@@ -270,6 +270,11 @@ class TestNormalCorrelated:
         "make",
         [
             lambda: noise.NormalCorrelated(cov=np.eye(64)),
+            lambda: noise.NormalFourier(
+                cube=np.random.default_rng(1).normal(size=(50, 8, 8)),
+                covmodel="banded",
+                radius=3,
+            ),
         ],
     )
     def test_logpdf_keeps_arrays_as_arguments(self, make):

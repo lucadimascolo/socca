@@ -1114,16 +1114,11 @@ class NormalFourier:
         )
 
         icov_weighted = weight * self.icov
+        data_apod = self.data * self.apod
 
         def _logpdf(xs):
             factor = self._logpdf(
-                xs,
-                self.data,
-                icov_weighted,
-                self.mask,
-                self.cmask,
-                self.apod,
-                self.ftype,
+                xs, data_apod, icov_weighted, self.apod, self.ftype
             )
             return factor - 0.50 * self.norm
 
@@ -1132,7 +1127,7 @@ class NormalFourier:
     #   Noise log-pdf/likelihood function
     #   --------------------------------------------------------
     @staticmethod
-    def _logpdf(x, data, icov, dmask, cmask, apod, ftype="real"):
+    def _logpdf(x, data_apod, icov, apod, ftype="real"):
         """
         Compute log probability for independent noise in Fourier space.
 
@@ -1142,15 +1137,13 @@ class NormalFourier:
         Parameters
         ----------
         x : jax.numpy.ndarray
-            Model values (flattened vector).
-        data : jax.numpy.ndarray
-            Observed data array (2D image).
+            Model values (flattened image; NormalFourier has no masked
+            pixels).
+        data_apod : jax.numpy.ndarray
+            Observed data array (2D image) multiplied by the apodization.
         icov : jax.numpy.ndarray
-            Inverse covariance in Fourier space (2D).
-        dmask : jax.numpy.ndarray
-            Boolean mask for valid pixels in data space.
-        cmask : jax.numpy.ndarray
-            Boolean mask for non-zero modes in Fourier space.
+            Inverse covariance in Fourier space (2D), zero for excluded
+            modes.
         apod : jax.numpy.ndarray
             Apodization array applied before FFT.
         ftype : str, optional
@@ -1167,13 +1160,8 @@ class NormalFourier:
         The normalization constant is added separately in __call__().
         """
         fft = jp.fft.rfft2 if ftype in ["real", "rfft"] else jp.fft.fft2
-
-        xmap = jp.zeros(dmask.shape)
-        xmap = xmap.at[dmask].set(x)
-
-        chisq = fft((xmap - data) * apod, axes=(-2, -1))
-        chisq = icov * jp.abs(chisq) ** 2
-        return -0.50 * jp.sum(chisq.at[cmask].get())
+        z = fft(x.reshape(apod.shape) * apod - data_apod, axes=(-2, -1))
+        return -0.50 * jp.sum(icov * (z.real**2 + z.imag**2))
 
     #   Banded non-diagonal noise log-pdf/likelihood function
     #   --------------------------------------------------------
@@ -1226,8 +1214,7 @@ class NormalFourier:
         float
             Log probability of the banded non-diagonal Gaussian.
         """
-        xmap = jp.zeros(dmask.shape)
-        xmap = xmap.at[dmask].set(x)
+        xmap = x.reshape(dmask.shape)
 
         rfft = jp.fft.rfft2((xmap - data) * apod, axes=(-2, -1))
         vals = rfft[dof_ky, dof_kx]

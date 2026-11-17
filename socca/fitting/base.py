@@ -130,6 +130,8 @@ class fitter:
 
         self.plot = Plotter(self)
 
+        self._mask_all = bool(np.all(np.asarray(self.mask)))
+
         if hasattr(self.img.noise, "logpdf_pure"):
             self._noise_pure = self.img.noise.logpdf_pure
             self._noise_args = dict(self.img.noise.logpdf_args)
@@ -189,6 +191,12 @@ class fitter:
             component=None,
         )
 
+    def _masked(self, x):
+        """Return the unmasked pixels of x as a flat vector."""
+        if self._mask_all:
+            return x.ravel()
+        return x.at[self.mask].get()
+
     #   Compute log-likelihood
     #   --------------------------------------------------------
     def _log_likelihood(self, pp):
@@ -224,10 +232,7 @@ class fitter:
         """Log-likelihood with the noise arrays passed as arguments."""
         xr, xs, _, neg = self._getmodel(pp)
 
-        local_vars = {
-            "xs": xs.at[self.mask].get(),
-            "xr": xr.at[self.mask].get(),
-        }
+        local_vars = {"xs": self._masked(xs), "xr": self._masked(xr)}
         pdf = self._noise_pure(
             *[local_vars[key] for key in self.pdfkwarg], **args
         )
