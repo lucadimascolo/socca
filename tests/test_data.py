@@ -395,10 +395,11 @@ class TestImage:
         img = data.Image(simple_hdu)
         assert jp.all(img.mask == 1) or jp.all(img.noise.mask)
 
-    def test_nan_pixels_masked(self, simple_wcs_header):
-        """Test that NaN pixels are masked."""
+    @pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf])
+    def test_nan_pixels_masked(self, simple_wcs_header, bad):
+        """Test that non-finite pixels are masked."""
         nan_data = np.ones((64, 64))
-        nan_data[10:20, 10:20] = np.nan
+        nan_data[10:20, 10:20] = bad
         hdu = fits.PrimaryHDU(data=nan_data, header=simple_wcs_header)
         img = data.Image(hdu, noise=noise.Normal(sigma=0.1))
         assert img.mask[15, 15] == 0
@@ -996,6 +997,17 @@ class TestImageAddmask:
         assert np.array_equal(np.asarray(img.mask), masks[0] * masks[1])
         with pytest.raises(ValueError, match="shape"):
             img.addmask([masks[0, :10]])
+
+    def test_addmask_replace_keeps_nan_masked(self, simple_hdu):
+        """Replacing the mask keeps NaN pixels masked."""
+        hdu = simple_hdu.copy()
+        hdu.data = hdu.data.astype(float).copy()
+        hdu.data[3, 4] = np.nan
+        img = data.Image(hdu)
+        mask = np.ones(hdu.data.shape)
+        mask[0, 0] = 0
+        img.addmask(mask, combine=False)
+        assert img.mask[3, 4] == 0 and img.mask[0, 0] == 0
 
     def test_addmask_hdulist_with_empty_primary(self, simple_hdu):
         """A mask in an extension behind an empty primary is used."""

@@ -622,7 +622,7 @@ class Image:
     Notes
     -----
     - Missing CDELT keywords are computed from CD matrix elements.
-    - NaN values in the input image are automatically masked.
+    - Non-finite values in the input image are automatically masked.
     """
 
     def __init__(
@@ -656,12 +656,12 @@ class Image:
         self.fft = FFTspec(self.hdu)
 
         self.mask = jp.ones(self.data.shape, dtype=int)
-        self.mask = self.mask.at[jp.isnan(self.data)].set(0)
+        self.mask = self.mask.at[~jp.isfinite(self.data)].set(0)
 
         if exposure is not None:
             self.exposure = _img_loader(exposure, kwargs.get("exp_idx", 0))
             self.exposure = _reduce_axes(self.exposure)
-            self.exposure.data[np.isnan(self.exposure.data)] = 0.00
+            self.exposure.data[~np.isfinite(self.exposure.data)] = 0.00
             self.exposure = jp.array(np.array(self.exposure.data, dtype=float))
         else:
             self.exposure = jp.ones(self.data.shape, dtype=float)
@@ -669,7 +669,7 @@ class Image:
         if response is not None:
             self.response = _img_loader(response, kwargs.get("resp_idx", 0))
             self.response = _reduce_axes(self.response)
-            self.response.data[np.isnan(self.response.data)] = 0.00
+            self.response.data[~np.isfinite(self.response.data)] = 0.00
             self.response = jp.array(np.array(self.response.data, dtype=float))
         else:
             self.response = jp.ones(self.data.shape, dtype=float)
@@ -841,8 +841,8 @@ class Image:
               (valid where >= 1 after reprojection)
         combine : bool, optional
             If True, combine with the existing mask (logical AND).
-            If False, reset and replace the existing mask.
-            Default is True.
+            If False, reset and replace the existing mask (non-finite
+            pixels stay masked). Default is True.
 
         Notes
         -----
@@ -854,6 +854,8 @@ class Image:
         mask = np.ones(self.data.shape)
         if combine:
             mask = mask * self.mask.copy()
+        else:
+            mask[~np.isfinite(np.asarray(self.data))] = 0.00
 
         hdu = fits.PrimaryHDU(data=mask, header=self.hdu.header.copy())
 
