@@ -1,6 +1,8 @@
 """Noise models and likelihood functions for astronomical images."""
 
-from .utils import _img_loader
+from .utils import _img_loader, _reduce_axes
+
+import numbers
 
 import jax
 import jax.numpy as jp
@@ -14,6 +16,19 @@ from scipy.linalg import cholesky_banded
 from scipy.stats import median_abs_deviation
 
 from .pool.mpi import MPI_RANK
+
+
+def _noise_value(value, idx=0):
+    """Return a noise level or map as a float or a 2D float array."""
+    if isinstance(value, (str, fits.ImageHDU, fits.PrimaryHDU, fits.HDUList)):
+        value = _reduce_axes(_img_loader(value, idx)).data
+    elif not isinstance(value, (numbers.Real, np.ndarray, jax.Array)):
+        raise ValueError(
+            f"Invalid noise value {value!r}: must be a number, an array, a "
+            "FITS HDU, or a path to a FITS file."
+        )
+    value = np.array(value, dtype=float)
+    return float(value) if value.ndim == 0 else value
 
 
 # Multi-variate normal noise (no correlation)
@@ -113,33 +128,23 @@ class Normal:
                     f"- noise level: {sigma:.2E} [image units]"
                 )
         elif isinstance(self.select, str):
-            if isinstance(self.kwargs[self.select], (float, int)):
-                sigma = self.kwargs[self.select]
-            elif isinstance(
-                self.kwargs[self.select],
-                (str, fits.ImageHDU, fits.PrimaryHDU, fits.HDUList),
-            ):
-                sigma = _img_loader(
-                    self.kwargs[self.select], self.kwargs.get("idx", 0)
-                )
-                sigma = sigma.data.copy()
-            elif isinstance(
-                self.kwargs[self.select], (np.ndarray, jp.ndarray)
-            ):
-                sigma = np.array(self.kwargs[self.select])
-            else:
+            sigma = _noise_value(
+                self.kwargs[self.select], self.kwargs.get("idx", 0)
+            )
+            if not isinstance(sigma, float):
+                sigma[sigma < 0.00] = np.nan
+            elif not sigma > 0.00:
                 raise ValueError(
-                    f"Invalid type for noise parameter {self.select} [{self.kwargs[self.select]}]. "
-                    "Must be a float, int, string path to FITS file, array, or HDU."
+                    f"Scalar noise {self.select}={sigma} must be positive."
                 )
 
             if self.select in self.options["var"]:
                 sigma = np.sqrt(sigma)
             elif self.select in self.options["wht"]:
-                self.mask = self.mask.at[sigma == 0.00].set(0)
-                if isinstance(sigma, (float, int)) and sigma != 0.00:
+                if isinstance(sigma, float):
                     sigma = 1.00 / np.sqrt(sigma)
                 else:
+                    self.mask = self.mask.at[sigma == 0.00].set(0)
                     sigma[sigma != 0.00] = 1.00 / np.sqrt(sigma[sigma != 0.00])
             elif self.select not in self.options["sig"]:
                 raise ValueError("Unrecognized noise identifier")
@@ -1279,6 +1284,10 @@ class NormalRI:
                 raise ValueError(
                     f"Invalid type for noise parameter {self.select} [{self.kwargs[self.select]}]. "
                     "Must be a float or int."
+                )
+            if not sigma > 0.00:
+                raise ValueError(
+                    f"Scalar noise {self.select}={sigma} must be positive."
                 )
 
             if self.select in self.options["var"]:

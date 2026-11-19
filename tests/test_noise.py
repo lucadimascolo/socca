@@ -165,6 +165,63 @@ class TestNormal:
         n.mask = jp.array(uniform_mask)
         n.getsigma()
 
+    @pytest.mark.parametrize("kind", ["array", "hdu"])
+    def test_integer_weight_map(self, simple_hdu, uniform_mask, kind):
+        """Integer weight maps are not truncated."""
+        weight = np.full(simple_hdu.data.shape, 4, dtype=int)
+        weight[:5] = 1
+        if kind == "hdu":
+            weight = fits.PrimaryHDU(weight)
+        n = noise.Normal(wht=weight)
+        n.data = jp.array(simple_hdu.data)
+        n.mask = jp.array(uniform_mask)
+        sigma = n.getsigma()
+        np.testing.assert_allclose(sigma[:5], 1.0)
+        np.testing.assert_allclose(sigma[5:], 0.5)
+        assert np.all(np.asarray(n.mask) == 1)
+
+    @pytest.mark.parametrize("key", ["wht", "sigma", "var"])
+    @pytest.mark.parametrize("value", [0, 0.0, -1.0, np.array(0.0)])
+    def test_non_positive_scalar_noise(
+        self, simple_hdu, uniform_mask, key, value
+    ):
+        """A non-positive scalar noise level is rejected."""
+        n = noise.Normal(**{key: value})
+        n.data = jp.array(simple_hdu.data)
+        n.mask = jp.array(uniform_mask)
+        with pytest.raises(ValueError, match="must be positive"):
+            n.getsigma()
+
+    @pytest.mark.parametrize(
+        "value", [np.float32(0.5), np.int64(2), jp.asarray(0.5)]
+    )
+    def test_numpy_scalar_noise(self, simple_hdu, uniform_mask, value):
+        """Numpy and JAX scalars are accepted as noise levels."""
+        n = noise.Normal(sigma=value)
+        n.data = jp.array(simple_hdu.data)
+        n.mask = jp.array(uniform_mask)
+        np.testing.assert_allclose(n.getsigma(), float(value))
+
+    @pytest.mark.parametrize("key", ["sigma", "var", "wht"])
+    def test_negative_map_pixels_masked(self, simple_hdu, uniform_mask, key):
+        """Negative noise map pixels are masked."""
+        value = np.full(simple_hdu.data.shape, 0.25)
+        value[0, 0] = -0.25
+        n = noise.Normal(**{key: value})
+        n.data = jp.array(simple_hdu.data)
+        n.mask = jp.array(uniform_mask)
+        assert n.getsigma()[0, 0] == 0.0
+        assert n.mask[0, 0] == 0
+
+    def test_fits_map_with_extra_axes(self, simple_hdu, uniform_mask):
+        """A noise map with degenerate extra axes is reduced to 2D."""
+        shape = simple_hdu.data.shape
+        hdu = fits.PrimaryHDU(np.full((1, 1, *shape), 0.5))
+        n = noise.Normal(sigma=hdu)
+        n.data = jp.array(simple_hdu.data)
+        n.mask = jp.array(uniform_mask)
+        np.testing.assert_allclose(n.getsigma(), 0.5)
+
 
 class TestNormalCorrelated:
     """Tests for NormalCorrelated noise model."""
@@ -577,6 +634,15 @@ class TestNormalFourier:
 
 class TestNormalRI:
     """Tests for NormalRI noise model."""
+
+    @pytest.mark.parametrize("key", ["sigma", "var", "wht"])
+    @pytest.mark.parametrize("value", [0.0, -1.0])
+    def test_non_positive_scalar_noise(self, key, value):
+        """A non-positive scalar noise level is rejected."""
+        n = noise.NormalRI(**{key: value})
+        n.data, n.mask = jp.ones((4, 4)), jp.ones((4, 4))
+        with pytest.raises(ValueError, match="must be positive"):
+            n.getsigma()
 
     def test_initialization_default(self):
         """Test default initialization without parameters."""
