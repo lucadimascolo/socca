@@ -630,7 +630,7 @@ class Image:
     ):
         self.subgrid = kwargs.get("subgrid", 1)
 
-        self.hdu = _img_loader(img, kwargs.get("img_idx", 0))
+        self.hdu = _img_loader(img, kwargs.get("img_idx", 0), first=True)
         self.hdu = _reduce_axes(self.hdu)
 
         self.wcs = WCS(self.hdu.header)
@@ -885,7 +885,9 @@ class Image:
                     )
                 hdu.data = hdu.data * (np.asarray(r) >= 1.00 - 1.00e-06)
             elif isinstance(r, hdus):
-                hdu.data = hdu.data * _hdu_mask(_img_loader(r), self.hdu)
+                hdu.data = hdu.data * _hdu_mask(
+                    _img_loader(r, first=True), self.hdu
+                )
             else:
                 raise TypeError(
                     f"Cannot mask with a {type(r).__name__} (region {ri}): "

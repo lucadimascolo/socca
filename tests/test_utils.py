@@ -47,6 +47,14 @@ class TestImgLoader:
         assert isinstance(result, (fits.PrimaryHDU, fits.ImageHDU))
         assert result.data is not None
 
+    def test_empty_primary(self, simple_hdu):
+        """An empty primary raises, listing the image HDUs, unless first."""
+        sci = fits.ImageHDU(simple_hdu.data, name="SCI")
+        hdul = fits.HDUList([fits.PrimaryHDU(), sci])
+        with pytest.raises(ValueError, match=r"1 \(SCI\)"):
+            _img_loader(hdul)
+        assert _img_loader(hdul, first=True) is sci
+
     def test_invalid_input_raises_error(self):
         """Test that invalid input raises ValueError."""
         with pytest.raises(ValueError, match="img must be"):

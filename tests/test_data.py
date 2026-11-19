@@ -997,6 +997,17 @@ class TestImageAddmask:
         with pytest.raises(ValueError, match="shape"):
             img.addmask([masks[0, :10]])
 
+    def test_addmask_hdulist_with_empty_primary(self, simple_hdu):
+        """A mask in an extension behind an empty primary is used."""
+        mask = np.ones(simple_hdu.data.shape)
+        mask[:5] = 0
+        hdul = fits.HDUList(
+            [fits.PrimaryHDU(), fits.ImageHDU(mask, header=simple_hdu.header)]
+        )
+        img = data.Image(simple_hdu)
+        img.addmask(hdul)
+        np.testing.assert_array_equal(np.asarray(img.mask), mask)
+
     def test_addmask_value_rule(self, simple_hdu):
         """Arrays and HDUs both mask values below one, up to round-off."""
         shape = simple_hdu.data.shape

@@ -82,7 +82,7 @@ def _offsets(grid, xc, yc):
 
 # Load image
 # --------------------------------------------------------
-def _img_loader(img, idx=0):
+def _img_loader(img, idx=0, first=False):
     """
     Load an image from various input formats.
 
@@ -101,6 +101,9 @@ def _img_loader(img, idx=0):
     idx : int, optional
         Index of the HDU to extract from HDUList or FITS file.
         Default is 0 (primary HDU).
+    first : bool, optional
+        With ``idx=0`` and an empty primary, use the first image HDU with
+        data instead of raising. Default is False.
 
     Returns
     -------
@@ -110,17 +113,29 @@ def _img_loader(img, idx=0):
     Raises
     ------
     ValueError
-        If `img` is not a recognized type (HDU, HDUList, or string path).
+        If `img` is not a recognized type (HDU, HDUList, or string path),
+        or if the primary HDU is empty and `first` is False.
     """
     if isinstance(img, (fits.ImageHDU, fits.PrimaryHDU)):
         return img
-    elif isinstance(img, fits.hdu.hdulist.HDUList):
-        return img[idx]
-    elif isinstance(img, str):
+    if isinstance(img, str):
         img = fits.open(img)
+    if isinstance(img, fits.hdu.hdulist.HDUList):
+        if idx == 0 and img[0].data is None:
+            images = [
+                i
+                for i, h in enumerate(img)
+                if h.is_image and h.data is not None
+            ]
+            if first and images:
+                return img[images[0]]
+            names = ", ".join(f"{i} ({img[i].name})" for i in images)
+            raise ValueError(
+                f"The primary HDU is empty: pass the index of the HDU to use "
+                f"({names or 'no image HDU has data'})."
+            )
         return img[idx]
-    else:
-        raise ValueError("img must be an ImageHDU or a string")
+    raise ValueError("img must be an ImageHDU or a string")
 
 
 # Reduce axes to 2D
