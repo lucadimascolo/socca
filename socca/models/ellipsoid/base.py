@@ -22,6 +22,7 @@ from ..base import (
 from ..disk.base import _los_integrate
 from ..radial import Sersic
 from ..radial.base import Profile, _safe_power
+from ...utils import _offsets
 
 
 _ABEL_NODES = 512
@@ -687,7 +688,7 @@ class Ellipsoid(Component):
         Notes
         -----
         The transformation sequence:
-        1. Center coordinates on (xc, yc) and apply spherical geometry correction (cos(dec))
+        1. Take east/north offsets on the plane tangent at (xc, yc)
         2. Rotate by position angle theta, so that the tilt (y) axis is the line of nodes, as for Disk
         3. Incline around the y-axis, mixing the position-angle-rotated x with the line-of-sight coordinate
         4. Rotate by rot + pi/2 within that already-inclined (x, y) frame, so that rot = 0 aligns the major axis with the line of nodes
@@ -698,8 +699,7 @@ class Ellipsoid(Component):
         inclining is a genuinely different transform from inclining after
         rotating by theta + rot.
         """
-        xp = (grid.x - xc) * jp.cos(jp.deg2rad(yc))
-        yp = grid.y - yc
+        xp, yp = _offsets(grid, xc, yc)
         sint = jp.sin(theta - 0.5 * jp.pi)
         cost = jp.cos(theta - 0.5 * jp.pi)
         xp, yp = -xp * sint - yp * cost, xp * cost - yp * sint

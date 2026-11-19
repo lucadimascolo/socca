@@ -30,8 +30,8 @@ For a single model component, the `getmap()` method returns the two-dimensional 
 >>>
 >>> # Create and configure a Sérsic component
 >>> comp = Sersic()
->>> comp.xc = img.hdu.header['CRVAL1']
->>> comp.yc = img.hdu.header['CRVAL2']
+>>> comp.xc = img.grid.ra0  # about the image centre
+>>> comp.yc = img.grid.dec0
 >>> comp.re = 1.00E-03  # degrees
 >>> comp.Ie = 1.00      # image units
 >>> comp.ns = 1.00      # Sérsic index

@@ -863,7 +863,7 @@ class fitter:
             "all": "all",
         }
 
-        header = self.img.wcs.to_header()
+        header = self.img.wcs.to_header(relax=True)
 
         if isinstance(what, list):
             data = np.array([np.array(m) for m in mod])

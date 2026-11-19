@@ -76,14 +76,14 @@ As shown above, the `Point` model is described by a total of three parameters. T
 
 ```python
 >>> radius = 3.00E-03  # degrees
->>> point.xc = socca.priors.uniform(low=img.hdu.header['CRVAL1'] - radius, \
-...                                high=img.hdu.header['CRVAL1'] + radius)
->>> point.yc = socca.priors.uniform(low=img.hdu.header['CRVAL2'] - radius, \
-...                                high=img.hdu.header['CRVAL2'] + radius)
+>>> point.xc = socca.priors.uniform(low=img.grid.ra0 - radius, \
+...                                high=img.grid.ra0 + radius)
+>>> point.yc = socca.priors.uniform(low=img.grid.dec0 - radius, \
+...                                high=img.grid.dec0 + radius)
 >>> point.Ic = socca.priors.loguniform(low = 1.00E-02, high = 1.00E+02)
 ```
 
-Here we assign uniform priors to the centroid coordinates, centred for convenience on the reference coordinates of the input image. The intensity parameter is instead assigned a log-uniform prior, allowing the sampler to efficiently explore several orders of magnitude. For a more extensive overview of the available prior distributions, see the "[Priors and constraints](./tutorial_priors.md)" documentation page.
+Here we assign uniform priors to the centroid coordinates, centred for convenience on the sky position of pixel (nx/2, ny/2) of the input image, within half a pixel of its centre. The intensity parameter is instead assigned a log-uniform prior, allowing the sampler to efficiently explore several orders of magnitude. For a more extensive overview of the available prior distributions, see the "[Priors and constraints](./tutorial_priors.md)" documentation page.
 
 For the point source component, we are now done. We can move on to the Sérsic component.
 

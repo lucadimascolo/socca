@@ -11,6 +11,7 @@ from ..base import Component, _claim, _strip, _subkeymap, _subprofile
 from ..radial import Sersic
 from ..radial.base import Profile, _safe_power
 from .vertical import Height, HyperSecantHeight
+from ...utils import _offsets
 
 _LOS_CHUNK = 16
 
@@ -341,12 +342,11 @@ class Disk(Component):
         Notes
         -----
         The transformation sequence:
-        1. Center coordinates on (xc, yc)
-        2. Apply spherical geometry correction (cos(dec))
-        3. Rotate by position angle theta
-        4. Place each pixel at the line-of-sight positions z
-        5. Apply inclination rotation
-        6. Compute cylindrical radius r and height z
+        1. Take east/north offsets on the plane tangent at (xc, yc)
+        2. Rotate by position angle theta
+        3. Place each pixel at the line-of-sight positions z
+        4. Apply inclination rotation
+        5. Compute cylindrical radius r and height z
 
         The inclination is measured from face-on:
 
@@ -356,8 +356,7 @@ class Disk(Component):
         sint = jp.sin(theta)
         cost = jp.cos(theta)
 
-        xt = (grid.x - xc) * jp.cos(jp.deg2rad(yc))
-        yt = grid.y - yc
+        xt, yt = _offsets(grid, xc, yc)
         xt, yt = -xt * sint - yt * cost, xt * cost - yt * sint
         xt, yt = xt[:, None], yt[:, None]
         z = z[None, :, None, None]

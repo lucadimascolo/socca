@@ -7,6 +7,7 @@ import jax.numpy as jp
 
 from .. import config
 from ..base import Component, _outside, _warn_range
+from ...utils import _offsets
 
 import warnings
 
@@ -53,8 +54,8 @@ class Background(Component):
 
     where x' = x/rs and y' = y/rs are normalized coordinates.
 
-    - Coordinates are relative to the field center (CRVAL1, CRVAL2)
-    - x coordinate includes cos(dec) correction for spherical geometry
+    - Coordinates are tangent-plane offsets from the field centre
+    - Offsets are valid near the poles and across RA 0/360
     - Background is not PSF-convolved (assumed to vary on large scales)
     - Typically use low-order terms (0th and 1st) to avoid overfitting
     """
@@ -190,31 +191,26 @@ class Background(Component):
         """
         Compute relative coordinates for background evaluation.
 
-        Converts absolute celestial coordinates to coordinates relative to the
-        field center, with spherical geometry correction.
+        Converts absolute celestial coordinates to offsets on the plane
+        tangent to the sky at (xc, yc).
 
         Parameters
         ----------
         grid : Grid
             Grid object with .x and .y coordinate arrays (deg).
         xc : float
-            Reference RA (field center) in degrees.
+            Right ascension of the tangent point, in degrees.
         yc : float
-            Reference Dec (field center) in degrees.
+            Declination of the tangent point, in degrees.
 
         Returns
         -------
         xgrid : ndarray
-            RA offsets in degrees (with cos(dec) correction).
+            East offsets in degrees.
         ygrid : ndarray
-            Dec offsets in degrees.
-
-        Notes
-        -----
-        The RA offset includes a cos(dec) factor to account for spherical
-        geometry, ensuring that distances are approximately correct on the sky.
+            North offsets in degrees.
         """
-        return (grid.x - xc) * jp.cos(jp.deg2rad(yc)), grid.y - yc
+        return _offsets(grid, xc, yc)
 
     def _keymap(self):
         """Map the keywords of _evaluate to parameter names."""
@@ -240,9 +236,8 @@ class Background(Component):
         ndarray
             Background map on the image grid.
         """
-        yr = jp.mean(img.grid.y, axis=0) - img.hdu.header["CRVAL2"]
-        xr = jp.mean(img.grid.x, axis=0) - img.hdu.header["CRVAL1"]
-        xr = xr * jp.cos(jp.deg2rad(img.hdu.header["CRVAL2"]))
+        xr = jp.mean(img.grid.tx, axis=0)
+        yr = jp.mean(img.grid.ty, axis=0)
         return self.profile(xr, yr, **kwarg)
 
     def getmap(self, img, **kwargs):
@@ -275,7 +270,7 @@ class Background(Component):
 
         Notes
         -----
-        - Background is evaluated relative to field center (CRVAL1, CRVAL2)
+        - Background is evaluated relative to the field centre
         - Background is not PSF-convolved (assumed to vary smoothly)
         - All polynomial coefficients must have fixed values
 
