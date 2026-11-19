@@ -905,6 +905,83 @@ class TestImageAddmask:
         assert img.mask[15, 15] == 0
         assert img.mask[0, 0] == 1
 
+    def test_addmask_from_pyregion(self, simple_hdu, tmp_path):
+        """Shapes from pyregion mask the same pixels as the region file."""
+        import pyregion
+
+        img = data.Image(simple_hdu, noise=noise.Normal(sigma=0.1))
+        ra, dec = img.wcs.all_pix2world(30.0, 40.0, 0)
+        text = f'fk5;circle({ra:.10f},{dec:.10f},20")'
+        region = tmp_path / "mask.reg"
+        region.write_text(text)
+        img.addmask([str(region)], combine=False)
+        expected = np.asarray(img.mask).copy()
+        assert (expected == 0).any()
+        shapes = pyregion.parse(text)
+        for regions in [[shapes], [shapes[0]]]:
+            img.addmask(regions, combine=False)
+            assert np.array_equal(np.asarray(img.mask), expected)
+        for regions in [region, (str(f) for f in [region]), {str(region)}]:
+            img.addmask(regions, combine=False)
+            assert np.array_equal(np.asarray(img.mask), expected)
+        with pytest.raises(TypeError, match="Cannot mask with a dict"):
+            img.addmask([{}])
+
+    def test_addmask_array_stack(self, simple_hdu):
+        """A stack of masks masks their union; a wrong shape raises."""
+        img = data.Image(simple_hdu, noise=noise.Normal(sigma=0.1))
+        masks = np.ones((2, *simple_hdu.data.shape))
+        masks[0, :10] = 0
+        masks[1, :, :10] = 0
+        img.addmask(masks, combine=False)
+        assert np.array_equal(np.asarray(img.mask), masks[0] * masks[1])
+        with pytest.raises(ValueError, match="shape"):
+            img.addmask([masks[0, :10]])
+
+    def test_addmask_value_rule(self, simple_hdu):
+        """Arrays and HDUs both mask values below one, up to round-off."""
+        shape = simple_hdu.data.shape
+        mask = np.ones(shape)
+        mask[0, :4] = 0.0, 0.5, 2.0, 1.0 - 1e-9
+        img = data.Image(simple_hdu)
+        img.addmask(mask)
+        from_array = np.asarray(img.mask).copy()
+        img = data.Image(simple_hdu)
+        img.addmask(
+            fits.HDUList([fits.PrimaryHDU(mask, header=simple_hdu.header)])
+        )
+        np.testing.assert_array_equal(np.asarray(img.mask), from_array)
+        assert list(from_array[0, :4]) == [0, 0, 1, 1]
+
+    @pytest.mark.parametrize("name", ["mask.fits", "mask.FITS.gz"])
+    def test_addmask_fits_path(self, simple_hdu, tmp_path, name):
+        """A path to a FITS mask is used as the HDU it holds."""
+        mask = np.ones(simple_hdu.data.shape)
+        mask[:5] = 0
+        path = tmp_path / name
+        fits.PrimaryHDU(mask, header=simple_hdu.header).writeto(path)
+        img = data.Image(simple_hdu)
+        img.addmask(str(path))
+        np.testing.assert_array_equal(np.asarray(img.mask), mask)
+
+    def test_addmask_pyregion_exclusion(self, simple_hdu, tmp_path):
+        """Exclusion shapes are kept, however the shapes are passed."""
+        import pyregion
+
+        img = data.Image(simple_hdu, noise=noise.Normal(sigma=0.1))
+        text = "image\ncircle(30,40,10)\n-circle(30,40,4)"
+        region = tmp_path / "mask.reg"
+        region.write_text(text)
+        img.addmask([str(region)], combine=False)
+        expected = np.asarray(img.mask).copy()
+        assert expected[39, 29] == 1 and expected[39, 37] == 0
+        shapes = pyregion.parse(text)
+        for regions in [shapes, [shapes]]:
+            img.addmask(regions, combine=False)
+            assert np.array_equal(np.asarray(img.mask), expected)
+        img.addmask([pyregion.ShapeList([])], combine=False)
+        assert np.all(np.asarray(img.mask) == 1)
+
     def test_addmask_combine_true(self, simple_hdu):
         """Test combining masks with existing mask."""
         img = data.Image(simple_hdu, noise=noise.Normal(sigma=0.1))

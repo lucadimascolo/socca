@@ -59,7 +59,7 @@ The only requirement for the PSF model is that the corresponding input image has
 ```
 
 ## Adding a mask
-If certain pixels in the input image should be excluded from the analysis, it is possible to provide a mask to the `Image` instance using the `addmask` method. The main input is a list of "regions" to be masked, which can be provided in various formats, including strings (for DS9 region files), `pyregion` objects, `numpy` arrays, or FITS HDUs. For example:
+If certain pixels in the input image should be excluded from the analysis, it is possible to provide a mask to the `Image` instance using the `addmask` method. The main input is a list of "regions" to be masked, which can be provided in various formats, including paths (to DS9 region files or FITS masks), `pyregion` objects, `numpy` arrays, or FITS HDUs. For example:
 
 ```python
 >>> img.addmask(regions=[
