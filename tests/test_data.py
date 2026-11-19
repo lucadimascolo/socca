@@ -750,6 +750,13 @@ class TestPSFCenter:
         psf = self._gauss(shape, center)
         np.testing.assert_allclose(data._psf_center(psf), center, atol=1e-12)
 
+    @pytest.mark.parametrize("n", [8, 12, 24, 64])
+    @pytest.mark.parametrize("width", [0.5, 1.0, 2.0])
+    def test_centred_psf_wider_than_stamp(self, n, width):
+        """A centred PSF cut inside its core by an even stamp stays put."""
+        psf = self._gauss((n, n), (n // 2, n // 2), sigma=width * n)
+        assert data._psf_center(psf) == (n // 2, n // 2)
+
     @pytest.mark.parametrize(
         "center, atol",
         [((12.3, 9.8), 1e-6), ((4.6, 17.25), 5e-3), ((20.1, 3.4), 5e-3)],
@@ -836,6 +843,24 @@ class TestConvolveEdgeCases:
         sky = np.zeros(shape)
         sky[shape[0] // 2, shape[1] // 2] = 1.0
         assert np.all(np.isfinite(img.convolve(sky)))
+
+    @pytest.mark.parametrize("normalize", [True, False])
+    def test_non_finite_psf(self, normalize):
+        """Non-finite PSF values are set to zero with a warning."""
+        img = self._image((16, 16))
+        psf = np.random.default_rng(3).random((7, 7)) + 0.1
+        psf[0, 0], psf[6, 6] = np.nan, np.inf
+        with pytest.warns(UserWarning, match="Non-finite"):
+            img.addpsf(psf, normalize=normalize)
+        sky = np.zeros((16, 16))
+        sky[8, 8] = 1.0
+        assert np.all(np.isfinite(img.convolve(sky)))
+
+    def test_psf_cube_rejected(self):
+        """A PSF that is not 2D is rejected with a clear error."""
+        img = self._image((16, 16))
+        with pytest.raises(ValueError, match="2D"):
+            img.addpsf(np.ones((2, 7, 7)))
 
     def test_single_pixel_psf_is_identity(self):
         """A 1x1 PSF leaves the image unchanged."""

@@ -107,39 +107,73 @@ def _sym_center(kernel):
     return center
 
 
-def _psf_center(kernel, size=128, niter=8, tol=1e-9):
+def _window(kernel, center, r):
+    """Pixels of a stamp within ``r`` of center, and their lower corner."""
+    lo = [max(int(np.ceil(c - rr)), 0) for c, rr in zip(center, r)]
+    hi = [int(np.floor(c + rr)) + 1 for c, rr in zip(center, r)]
+    return kernel[lo[0] : hi[0], lo[1] : hi[1]], np.array(lo)
+
+
+def _asymmetry(kernel, center):
+    """Asymmetry of a stamp about the half-pixel nearest to center."""
+    h = np.round(2.00 * np.asarray(center)) / 2.00
+    r = [min(hh, s - 1 - hh) for hh, s in zip(h, kernel.shape)]
+    if min(r) < 1:
+        return np.inf
+    sub, _ = _window(kernel, h, r)
+    norm = np.sum(sub**2)
+    if norm == 0:
+        return np.inf
+    return np.sum((sub - sub[::-1, ::-1]) ** 2) / norm
+
+
+def _psf_center(kernel, size=128, niter=50, tol=1e-9):
     """
     Centre of point symmetry ``(y, x)`` of a PSF stamp, in sub-pixels.
 
-    Refined on tapered windows symmetric about the current estimate, so
-    that truncation by the stamp edges does not bias it.
+    Started from the more symmetric of two estimates, on the stamp around
+    the peak and on a window symmetric about the peak, and refined on
+    tapered windows symmetric about the current estimate, so that
+    truncation by the stamp edges does not bias it.
     """
     kernel = np.nan_to_num(np.asarray(kernel, dtype=float))
     if not np.any(kernel):
         raise ValueError("The PSF is empty.")
     nz = np.nonzero(np.abs(kernel) > 1e-12 * np.abs(kernel).max())
-    center = _sym_center(kernel)
+    peak = np.unravel_index(np.argmax(kernel), kernel.shape)
+    starts = []
+    for r in [
+        [min(p, s - 1 - p, size) for p, s in zip(peak, kernel.shape)],
+        [size, size],
+    ]:
+        if min(r) >= 2:
+            sub, lo = _window(kernel, peak, r)
+            starts.append(_sym_center(sub) + lo)
+    center = min(starts, key=lambda c: _asymmetry(kernel, c))
+    step = np.inf
     for _ in range(niter):
         h = np.round(2.00 * center) / 2.00
         r = [
             min(hh, s - 1 - hh, size, max(hh - i.min(), i.max() - hh) + 1)
             for hh, s, i in zip(h, kernel.shape, nz)
         ]
-        lo = [int(np.ceil(hh - rr)) for hh, rr in zip(h, r)]
-        hi = [int(np.floor(hh + rr)) + 1 for hh, rr in zip(h, r)]
-        if any(b - a < 3 for a, b in zip(lo, hi)):
+        sub, lo = _window(kernel, h, r)
+        if min(sub.shape) < 3:
             break
-        sub = kernel[lo[0] : hi[0], lo[1] : hi[1]]
         w = np.ones(sub.shape)
-        for ax, (a, b) in enumerate(zip(lo, hi)):
-            t = 1.00 - np.abs(np.arange(a, b) - center[ax]) / (0.50 * (b - a))
+        for ax, (a, n) in enumerate(zip(lo, sub.shape)):
+            t = 1.00 - np.abs(np.arange(a, a + n) - center[ax]) / (0.50 * n)
             t = np.sin(np.pi * np.clip(t, 0.00, 0.50)) ** 2
             w = w * np.expand_dims(t, 1 - ax)
-        new = _sym_center(sub * w) + np.array(lo)
-        done = np.max(np.abs(new - center)) < tol
+        new = _sym_center(sub * w) + lo
+        step = np.max(np.abs(new - center))
         center = new
-        if done:
+        if step < tol:
             break
+    if np.isfinite(step) and step > 1e-03:
+        warnings.warn(
+            f"The PSF centre estimate did not converge (last step {step:.1e} px)."
+        )
     snap = np.abs(center - np.round(center)) < 1e-2
     center = np.where(snap, np.round(center), center)
     center = np.clip(center, 0.00, np.array(kernel.shape) - 1.00)
@@ -841,12 +875,26 @@ class Image:
             hdu = _reduce_axes(hdu)
             kernel = np.asarray(hdu.data.astype(float).copy())
 
+        if kernel.ndim != 2:
+            raise ValueError(
+                f"The PSF must be 2D, not of shape {kernel.shape}."
+            )
+
         if self.noise.__class__.__name__ == "NormalRI" and normalize:
             raise ValueError(
                 "PSF normalization is not supported for NormalRI noise."
             )
 
+        if not np.all(np.isfinite(kernel)):
+            warnings.warn("Non-finite PSF values are set to zero.")
+            kernel = np.nan_to_num(kernel, nan=0.00, posinf=0.00, neginf=0.00)
+
         if normalize:
+            if np.abs(np.sum(kernel)) < 1e-06 * np.sum(np.abs(kernel)):
+                warnings.warn(
+                    "The PSF sums to nearly zero; normalising it to unit sum "
+                    "amplifies it greatly."
+                )
             kernel = kernel / np.sum(kernel)
 
         self.psf = jp.asarray(kernel)
@@ -904,9 +952,19 @@ class Convolve:
         frac = [c - np.round(c) for c in self.center]
         center = [int(np.round(c)) for c in self.center]
 
+        margin = 64 if any(frac) else 0
+        lo = [max(c - s + 1 - margin, 0) for c, s in zip(center, image_shape)]
+        hi = [
+            min(c + s + margin, k)
+            for c, s, k in zip(center, image_shape, kshape)
+        ]
+        kernel = jp.asarray(kernel)[lo[0] : hi[0], lo[1] : hi[1]]
+        kshape = kernel.shape
+        center = [c - a for c, a in zip(center, lo)]
+
         grid = pad_size(kshape)
         if any(frac):
-            spec = jp.fft.rfft2(jp.asarray(kernel), grid)
+            spec = jp.fft.rfft2(kernel, grid)
             spec = spec * _phase_ramp(grid, -frac[0], -frac[1])
             full = jp.fft.irfft2(spec, grid)
         else:
