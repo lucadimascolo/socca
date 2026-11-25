@@ -194,7 +194,8 @@ class Normal:
         self.data = self.data.at[self.mask].get()
         self.sigma = self.sigma.at[self.mask].get()
 
-        self.logpdf = lambda xs: self._logpdf(xs, self.data, self.sigma)
+        data, sigma = self.data, self.sigma
+        self.logpdf = lambda xs: self._logpdf(xs, data, sigma)
 
     #   Noise log-pdf/likelihood function
     #   --------------------------------------------------------
@@ -1115,12 +1116,11 @@ class NormalFourier:
 
         icov_weighted = weight * self.icov
         data_apod = self.data * self.apod
+        apod, ftype, norm = self.apod, self.ftype, self.norm
 
         def _logpdf(xs):
-            factor = self._logpdf(
-                xs, data_apod, icov_weighted, self.apod, self.ftype
-            )
-            return factor - 0.50 * self.norm
+            factor = self._logpdf(xs, data_apod, icov_weighted, apod, ftype)
+            return factor - 0.50 * norm
 
         self.logpdf = jax.jit(_logpdf)
 
@@ -1389,14 +1389,10 @@ class NormalRI:
         self.norm = 0.00
         self.data = self.data.at[self.mask].get()
 
+        data, sigma, norm = self.data, self.sigma, self.norm
+
         def _logpdf(xr, xs):
-            factor = self._logpdf(
-                xr,
-                xs,
-                self.data,
-                self.sigma,
-            )
-            return factor - 0.50 * self.norm
+            return self._logpdf(xr, xs, data, sigma) - 0.50 * norm
 
         self.logpdf = jax.jit(_logpdf)
 

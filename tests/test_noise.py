@@ -214,6 +214,38 @@ class TestNormal:
         assert n.getsigma()[0, 0] == 0.0
         assert n.mask[0, 0] == 0
 
+    @pytest.mark.parametrize(
+        "make, masked",
+        [
+            (lambda: noise.Normal(sigma=0.5), True),
+            (lambda: noise.NormalRI(sigma=0.5), True),
+            (lambda: noise.NormalCorrelated(cov=np.eye(64)), True),
+            (lambda: noise.NormalFourier(icov=np.ones((8, 5))), False),
+            (
+                lambda: noise.NormalFourier(
+                    cube=np.random.default_rng(1).normal(size=(50, 8, 8)),
+                    covmodel="banded",
+                    radius=3,
+                ),
+                False,
+            ),
+        ],
+    )
+    def test_setup_does_not_change_earlier_logpdf(self, make, masked):
+        """Setting the model up again leaves an earlier logpdf unchanged."""
+        rng = np.random.default_rng(0)
+        data = rng.normal(size=(8, 8))
+        x = jp.asarray(rng.normal(size=64))
+        n = make()
+        n(data, np.ones((8, 8)))
+        args = (x, x) if isinstance(n, noise.NormalRI) else (x,)
+        logpdf, before = n.logpdf, n.logpdf(*args)
+        mask = np.ones((8, 8))
+        if masked:
+            mask[0] = 0
+        n(data + 1.0, mask)
+        assert logpdf(*args) == before
+
     def test_fits_map_with_extra_axes(self, simple_hdu, uniform_mask):
         """A noise map with degenerate extra axes is reduced to 2D."""
         shape = simple_hdu.data.shape
