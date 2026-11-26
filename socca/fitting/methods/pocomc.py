@@ -119,7 +119,7 @@ def run_pocomc(
             (default: nlive // 2)
         - save_every : int, save state every N iterations
             (default: 10)
-        - seed : int, random seed (default: 0)
+        - seed : int, random seed (default: None)
         - vectorize : bool, if True evaluate the likelihood on the
             full batch of active particles at once using JAX vmap,
             rather than calling it once per particle. Incompatible
@@ -233,7 +233,12 @@ def run_pocomc(
             self.mod.priors[key], numpyro.distributions.Distribution
         ):
             prior.append(self.mod.priors[key])
-    prior = pocomcPrior(prior, seed=kwargs.pop("seed", 0))
+    seed = kwargs.pop("seed", sampler_kwargs.get("random_state"))
+    if seed is not None:
+        sampler_kwargs.setdefault("random_state", seed)
+    else:
+        seed = np.random.default_rng().integers(2**32)
+    prior = pocomcPrior(prior, seed=seed)
     warn_unused(kwargs, "pocomc")
 
     if MPI_SIZE > 1:

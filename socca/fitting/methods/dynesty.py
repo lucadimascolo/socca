@@ -8,6 +8,7 @@ import dynesty.utils
 dynesty.utils.pickle_module = dill
 
 import inspect
+import numpy as np
 import os
 
 from ...pool.mpi import FunctionTag, MPIPool
@@ -62,6 +63,8 @@ def run_dynesty(
 
         - nlive : int, number of live points (default: 1000)
         - dlogz : float, stopping criterion (default: 0.01)
+        - seed : int, random seed, used unless rstate is given
+          (default: None)
 
     Attributes Set
     --------------
@@ -128,6 +131,8 @@ def run_dynesty(
         if key not in ["dlogz", "checkpoint_file", "resume"]:
             if key in kwargs:
                 run_kwargs[key] = kwargs.pop(key)
+    seed = kwargs.pop("seed", None)
+    sampler_kwargs.setdefault("rstate", np.random.default_rng(seed))
     warn_unused(kwargs, "dynesty")
 
     if MPI_SIZE > 1:

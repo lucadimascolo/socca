@@ -1295,6 +1295,37 @@ class TestPocoMC:
         fit.run(method="pocomc", progress=False)
         np.testing.assert_allclose(fit.weights, [0.1, 0.2, 0.7])
 
+    def test_pocomc_seed(self, simple_hdu):
+        """Runs of pocomc with the same seed return the same samples."""
+        kwargs = dict(method="pocomc", nlive=50, n_total=100, n_evidence=100)
+        samples = []
+        for extra in [{}, {}, {"random_state": 1}]:
+            fit = _gaussian_fitter(simple_hdu)
+            fit.run(progress=False, seed=3, **kwargs, **extra)
+            samples.append(fit.samples)
+        np.testing.assert_array_equal(samples[0], samples[1])
+        assert not np.array_equal(samples[0], samples[2])
+
+    def test_pocomc_random_state(self, simple_hdu):
+        """Runs of pocomc with the same random_state are reproducible."""
+        kwargs = dict(method="pocomc", nlive=50, n_total=100, n_evidence=100)
+        samples = []
+        for _ in range(2):
+            fit = _gaussian_fitter(simple_hdu)
+            fit.run(progress=False, random_state=5, **kwargs)
+            samples.append(fit.samples)
+        np.testing.assert_array_equal(samples[0], samples[1])
+
+    def test_pocomc_default_seed(self, simple_hdu):
+        """Without a seed, pocomc leaves the global random state alone."""
+        kwargs = dict(method="pocomc", nlive=50, n_total=100, n_evidence=100)
+        draws = []
+        for state in [1, 2]:
+            np.random.seed(state)
+            _gaussian_fitter(simple_hdu).run(progress=False, **kwargs)
+            draws.append(np.random.rand())
+        assert draws[0] != draws[1]
+
 
 class TestKeywords:
     """Keyword arguments of the backends."""
@@ -1312,6 +1343,33 @@ class TestKeywords:
             method="nautilus", n_live=100, n_like_max=500, verbose=verbose
         )
         assert ("Status" in capsys.readouterr().out) == verbose
+
+    def test_dynesty_seed(self, simple_hdu):
+        """The dynesty backend takes seed like the other backends."""
+        samples = []
+        for seed in [1, 1, 2]:
+            fit = _gaussian_fitter(simple_hdu)
+            fit.run(method="dynesty", nlive=50, maxiter=100, seed=seed)
+            samples.append(fit.samples)
+        np.testing.assert_array_equal(samples[0], samples[1])
+        assert not np.array_equal(samples[0], samples[2])
+
+    def test_emcee_seed(self, simple_hdu):
+        """The emcee seed also sets the moves, not only the start."""
+        samples = []
+        for seed, state in [(1, 1), (1, 2), (2**40, 1)]:
+            fit = _gaussian_fitter(simple_hdu)
+            np.random.seed(state)
+            fit.run(
+                method="emcee",
+                nwalkers=8,
+                nsteps=20,
+                progress=False,
+                seed=seed,
+            )
+            samples.append(fit.samples)
+        np.testing.assert_array_equal(samples[0], samples[1])
+        assert not np.array_equal(samples[0], samples[2])
 
 
 class TestPools:

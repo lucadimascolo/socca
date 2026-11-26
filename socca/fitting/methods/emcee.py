@@ -222,6 +222,10 @@ def run_emcee(
         backend=backend,
         **sampler_kwargs,
     )
+    if seed is not None:
+        self.sampler.random_state = np.random.RandomState(
+            np.random.MT19937(seed)
+        ).get_state()
 
     istep = 0
     nsteps_total = nsteps
