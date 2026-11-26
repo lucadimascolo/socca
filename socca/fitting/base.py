@@ -12,6 +12,7 @@ from ..plotting import Plotter
 
 import inspect
 import dill
+import glob
 import os
 import warnings
 from pathlib import Path
@@ -357,10 +358,12 @@ class fitter:
         method : str, optional
             Sampling method: 'nautilus', 'dynesty', 'pocomc', 'numpyro',
             'emcee' or 'optimizer'. Default is 'nautilus'.
-        checkpoint : str, optional
+        checkpoint : str or path-like, optional
             Path to checkpoint file for saving/loading sampler state.
         resume : bool, optional
             Whether to resume from checkpoint if available. Default is True.
+            If False and the checkpoint exists, raise instead of
+            overwriting it.
         getzprior : bool, optional
             Whether to compute log-evidence prior normalization.
             Default is False.
@@ -399,15 +402,33 @@ class fitter:
 
         self.logz_prior = None
 
-        if isinstance(checkpoint, str) and self.method != "pocomc":
-            for ext in [".hdf5", ".h5"]:
-                if os.path.exists(f"{checkpoint}{ext}"):
-                    checkpoint = f"{checkpoint}{ext}"
-                    print(f"Resuming from checkpoint: {checkpoint}")
-                    break
-
-            if not checkpoint.endswith((".hdf5", ".h5")):
-                checkpoint = f"{checkpoint}.hdf5"
+        if checkpoint is not None:
+            checkpoint = os.fsdecode(checkpoint)
+        if isinstance(checkpoint, str):
+            if self.method == "pocomc":
+                stem = checkpoint.removesuffix(".hdf5").removesuffix(".h5")
+                found = glob.glob(
+                    os.path.join(glob.escape(f"{stem}_pocomc_dump"), "*.state")
+                )
+            else:
+                if not checkpoint.endswith((".hdf5", ".h5")):
+                    checkpoint = next(
+                        (
+                            f"{checkpoint}{ext}"
+                            for ext in [".hdf5", ".h5"]
+                            if os.path.exists(f"{checkpoint}{ext}")
+                        ),
+                        f"{checkpoint}.hdf5",
+                    )
+                found = os.path.exists(checkpoint)
+            if found and self.method not in ["numpyro", "optimizer"]:
+                if not resume:
+                    raise ValueError(
+                        f"The checkpoint {checkpoint} exists: resume it with "
+                        "resume=True, or delete it or pass another "
+                        "checkpoint to start again."
+                    )
+                print(f"Resuming from checkpoint: {checkpoint}")
 
         if self.method in sampler_methods:
             local_vars = {

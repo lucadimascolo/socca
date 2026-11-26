@@ -1,5 +1,7 @@
 """Tests for socca.fitting module."""
 
+import os
+from pathlib import Path
 from unittest.mock import patch
 import warnings
 
@@ -11,6 +13,7 @@ from astropy.io import fits
 import socca.data as data
 import socca.fitting as fitting
 import socca.fitting.methods.pocomc as pocomc_backend
+from socca.fitting.methods.pocomc import _Sampler, _latest_state
 from socca.fitting.methods.utils import (
     circular_quantile,
     circular_recenter,
@@ -1028,6 +1031,142 @@ def _gaussian_fitter(hdu, scale=1.0, width=0.01, positive=False):
     )
 
 
+class TestResume:
+    """Resuming uses the current options, likelihood and prior."""
+
+    @staticmethod
+    def _dynesty(tmp_path, **kwargs):
+        checkpoint = str(tmp_path / "d")
+        return dict(kwargs, method="dynesty", nlive=50, checkpoint=checkpoint)
+
+    def test_dynesty_finished(self, simple_hdu, tmp_path):
+        """A finished dynesty run continues to a stricter dlogz."""
+        kwargs = self._dynesty(tmp_path)
+        first = _gaussian_fitter(simple_hdu)
+        first.run(dlogz=50.0, resume=False, **kwargs)
+        same = _gaussian_fitter(simple_hdu)
+        same.run(dlogz=50.0, **kwargs)
+        assert len(same.samples) == len(first.samples)
+        fit = _gaussian_fitter(simple_hdu)
+        fit.run(**kwargs)
+        assert len(fit.samples) > len(first.samples)
+        assert np.isfinite(fit.logz)
+
+    def test_dynesty_uses_current_fitter(self, simple_hdu, tmp_path):
+        """A resumed dynesty run evaluates the current fitter, not a copy."""
+        import dynesty
+
+        restored = []
+        restore = dynesty.NestedSampler.restore
+
+        def capture(*args, **kwargs):
+            restored.append(restore(*args, **kwargs))
+            return restored[-1]
+
+        kwargs = self._dynesty(tmp_path)
+        _gaussian_fitter(simple_hdu).run(maxiter=100, resume=False, **kwargs)
+        fit = _gaussian_fitter(simple_hdu)
+        with patch.object(dynesty.NestedSampler, "restore", capture):
+            fit.run(maxiter=200, **kwargs)
+        sampler = restored[0]
+        for func in [
+            sampler.loglikelihood.loglikelihood.func,
+            sampler.prior_transform.func,
+        ]:
+            assert func.__closure__[0].cell_contents is fit
+
+    @pytest.mark.parametrize("first, then", [(2, None), (None, 2)])
+    def test_dynesty_pool_switch(self, simple_hdu, tmp_path, first, then):
+        """A dynesty run resumes after switching between serial and a pool."""
+        kwargs = self._dynesty(tmp_path)
+        _gaussian_fitter(simple_hdu).run(
+            maxiter=100, resume=False, ncores=first, **kwargs
+        )
+        fit = _gaussian_fitter(simple_hdu)
+        fit.run(maxiter=200, ncores=then, **kwargs)
+        assert np.isfinite(fit.logz)
+
+    def test_no_default_checkpoint(self, simple_hdu, tmp_path, monkeypatch):
+        """Without a checkpoint, emcee writes and resumes nothing."""
+        monkeypatch.chdir(tmp_path)
+        _gaussian_fitter(simple_hdu).run(
+            method="emcee", nwalkers=8, nsteps=5, progress=False
+        )
+        assert not list(tmp_path.iterdir())
+
+    def test_pocomc_latest_state(self, tmp_path):
+        """Resuming pocomc takes the latest iteration, then the final state."""
+        for tag in ["10", "90", "110"]:
+            (tmp_path / f"pmc_{tag}.state").touch()
+        assert _latest_state(str(tmp_path)).endswith("pmc_110.state")
+        (tmp_path / "pmc_final.state").touch()
+        assert _latest_state(str(tmp_path)).endswith("pmc_final.state")
+        assert _latest_state(str(tmp_path / "missing")) is None
+
+    def test_pocomc_load_state(self, tmp_path):
+        """A loaded pocomc state keeps the current functions."""
+        prior = priors.pocomcPrior(
+            [priors.uniform(0.0, 1.0), priors.uniform(0.0, 1.0)]
+        )
+        old = _Sampler(likelihood=lambda x: 0.0, prior=prior, n_active=10)
+        old.t = 7
+        old.pbar = None
+        old.save_state(tmp_path / "pmc_7.state")
+        new = _Sampler(likelihood=lambda x: 1.0, prior=prior, n_active=10)
+        new.load_state(tmp_path / "pmc_7.state")
+        assert new.t == 7
+        assert new.log_likelihood(np.zeros(2)) == 1.0
+
+    @pytest.mark.parametrize(
+        "method, kwargs",
+        [
+            ("emcee", dict(nwalkers=8, nsteps=5, progress=False)),
+            ("pocomc", dict(nlive=50, n_total=100, n_evidence=100)),
+        ],
+    )
+    @pytest.mark.parametrize("path", [str, Path, os.fsencode])
+    def test_existing_checkpoint_raises(
+        self, simple_hdu, tmp_path, method, kwargs, path
+    ):
+        """With resume=False, an existing checkpoint is kept and refused."""
+        kwargs = dict(
+            kwargs, method=method, checkpoint=path(tmp_path / "c[1]")
+        )
+        _gaussian_fitter(simple_hdu).run(**kwargs)
+        files = sorted(tmp_path.rglob("*"))
+        with pytest.raises(ValueError, match="exists: resume it"):
+            _gaussian_fitter(simple_hdu).run(resume=False, **kwargs)
+        assert sorted(tmp_path.rglob("*")) == files
+
+    def test_pocomc_output_dir(self, simple_hdu, tmp_path, monkeypatch):
+        """A resumed pocomc run writes to the current checkpoint."""
+        kwargs = dict(method="pocomc", nlive=50, n_total=100, n_evidence=100)
+        monkeypatch.chdir(tmp_path)
+        _gaussian_fitter(simple_hdu).run(
+            checkpoint="c", save_every=2, **kwargs
+        )
+        (tmp_path / "c_pocomc_dump" / "pmc_final.state").unlink()
+        (tmp_path / "other").mkdir()
+        monkeypatch.chdir(tmp_path / "other")
+        _gaussian_fitter(simple_hdu).run(
+            checkpoint=str(tmp_path / "c"), save_every=2, **kwargs
+        )
+        assert not (tmp_path / "other" / "c_pocomc_dump").exists()
+        assert (tmp_path / "c_pocomc_dump" / "pmc_final.state").exists()
+
+    def test_pocomc_suffix(self, simple_hdu, tmp_path):
+        """Only trailing extensions are taken off a pocomc checkpoint."""
+        (tmp_path / "a.h5dir").mkdir()
+        _gaussian_fitter(simple_hdu).run(
+            method="pocomc",
+            nlive=50,
+            n_total=100,
+            n_evidence=100,
+            checkpoint=str(tmp_path / "a.h5dir" / "r.h5"),
+        )
+        assert (tmp_path / "a.h5dir" / "r_pocomc_dump").is_dir()
+
+
 class TestPocoMC:
     """pocomc results."""
 
@@ -1055,7 +1194,7 @@ class TestPocoMC:
             def evidence(self):
                 return 0.0, 0.0
 
-        monkeypatch.setattr(pocomc_backend.pocomc, "Sampler", Fake)
+        monkeypatch.setattr(pocomc_backend, "_Sampler", Fake)
         fit = _gaussian_fitter(simple_hdu)
         fit.run(method="pocomc", progress=False)
         np.testing.assert_allclose(fit.weights, [0.1, 0.2, 0.7])

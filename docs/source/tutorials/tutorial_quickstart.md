@@ -203,7 +203,7 @@ All the sampling algorithms in **``socca``** support saving the sampler state sy
 For `nautilus` and `dynesty`, this will let the samplers save their state synchronously into an HDF5 file named `tutorial_fit_checkpoint.hdf5` in the current working directory. In the case of `pocomc`, the sampler state is saved to a directory named `tutorial_fit_checkpoint_pocomc_dump` at regular intervals (by default, every 10 iterations).
 
 ```{note}
-By default, the sampler is set to resume from the last saved state if a valid checkpoint file matching the provided name is found. This can be disabled by passing the `resume=False` argument to `run()`.
+By default, the sampler is set to resume from the last saved state if a valid checkpoint file matching the provided name is found. With `resume=False`, an existing checkpoint raises an error instead of being overwritten: delete it or pass another name to start again.
 ```
 
 ### Saving and re-loading results

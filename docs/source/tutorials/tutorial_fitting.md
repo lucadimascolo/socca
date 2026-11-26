@@ -230,11 +230,7 @@ All sampling methods support saving the sampler state during the run, allowing i
 
 For `nautilus`, `dynesty`, and `emcee`, this will save the sampler state synchronously into an HDF5 file named `my_fit_checkpoint.hdf5` in the current working directory. In the case of `pocomc`, the sampler state is saved to a directory named `my_fit_checkpoint_pocomc_dump` at regular intervals (by default, every 10 iterations).
 
-By default, if a checkpoint file matching the provided name is found, **``socca``** will resume sampling from the last saved state. To force a fresh run:
-
-```python
->>> fit.run(checkpoint='my_fit_checkpoint', resume=False)
-```
+By default, if a checkpoint file matching the provided name is found, **``socca``** will resume sampling from the last saved state. With `resume=False`, an existing checkpoint raises an error instead of being overwritten: to start a fresh run, delete it or pass another name.
 
 ```{note}
 The checkpoint file format and location depend on the sampling backend. For `nautilus` and `emcee`, the sampler state is saved synchronously via an HDF5 backend. For `dynesty` and `pocomc`, states are saved at regular intervals.
