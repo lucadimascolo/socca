@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 import warnings
 
+import jax
 import jax.numpy as jp
 import numpy as np
 import pytest
@@ -1335,6 +1336,15 @@ class TestKeywords:
         with pytest.warns(UserWarning, match="method='optimizer': bogus") as w:
             _gaussian_fitter(simple_hdu).run(method="optimizer", bogus=1)
         assert w[0].filename == __file__
+
+    def test_optimizer_debug_nans_is_scoped(self, simple_hdu):
+        """debug_nans=True applies to the optimisation only."""
+        fit = _gaussian_fitter(simple_hdu)
+        fit.run(method="optimizer", debug_nans=True)
+        assert not jax.config.jax_debug_nans
+        with jax.debug_nans(True):
+            fit.run(method="optimizer")
+            assert jax.config.jax_debug_nans
 
     @pytest.mark.parametrize("verbose", [True, False])
     def test_nautilus_verbose(self, simple_hdu, capsys, verbose):
