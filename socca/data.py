@@ -710,7 +710,7 @@ class Image:
         ------
         ValueError
             If the noise model is ``NormalRI`` but no PSF has been
-            provided.
+            provided, or if all pixels are masked.
         """
         if self.psf is None and self.noise.__class__.__name__ == "NormalRI":
             raise ValueError(
@@ -721,6 +721,10 @@ class Image:
         noise_kwargs = {k: getattr(self, k) for k in noise_kwargs}
         self.noise(**noise_kwargs)
         self.mask = self.noise.mask.copy()
+        if not self.mask.any():
+            raise ValueError(
+                "All pixels are masked: check the mask and the noise map."
+            )
 
     #   Get cutout
     #   --------------------------------------------------------

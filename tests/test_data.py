@@ -404,6 +404,13 @@ class TestImage:
         img = data.Image(hdu, noise=noise.Normal(sigma=0.1))
         assert img.mask[15, 15] == 0
 
+    def test_all_pixels_masked_raises(self, simple_hdu):
+        """A noise map that masks every pixel raises."""
+        sigma = -np.ones(simple_hdu.data.shape)
+        img = data.Image(simple_hdu, noise=noise.Normal(sigma=sigma))
+        with pytest.raises(ValueError, match="All pixels are masked"):
+            img._init_noise()
+
     def test_grid_created(self, simple_hdu):
         """Test that WCSgrid is created."""
         img = data.Image(simple_hdu)
