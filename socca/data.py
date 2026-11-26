@@ -875,7 +875,7 @@ class Image:
                 path = os.fspath(r)
                 name = path.lower().removesuffix(".gz")
                 if name.endswith((".fits", ".fit", ".fts")):
-                    r = fits.open(path)
+                    r = _img_loader(path, first=True)
                 else:
                     r = pyregion.open(path)
             if isinstance(r, pyregion.Shape):

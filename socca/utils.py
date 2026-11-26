@@ -119,7 +119,8 @@ def _img_loader(img, idx=0, first=False):
     if isinstance(img, (fits.ImageHDU, fits.PrimaryHDU)):
         return img
     if isinstance(img, str):
-        img = fits.open(img)
+        with fits.open(img, memmap=False) as hdul:
+            return _img_loader(hdul, idx, first).copy()
     if isinstance(img, fits.hdu.hdulist.HDUList):
         if idx == 0 and img[0].data is None:
             images = [

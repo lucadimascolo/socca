@@ -55,6 +55,21 @@ class TestImgLoader:
             _img_loader(hdul)
         assert _img_loader(hdul, first=True) is sci
 
+    def test_closes_file(self, simple_hdu, tmp_path, monkeypatch):
+        """A FITS path is read in full and the file is closed."""
+        path = tmp_path / "img.fits"
+        simple_hdu.writeto(path)
+        opened, fits_open = [], fits.open
+
+        def spy(*args, **kwargs):
+            opened.append(fits_open(*args, **kwargs))
+            return opened[-1]
+
+        monkeypatch.setattr(fits, "open", spy)
+        hdu = _img_loader(str(path))
+        assert opened[0]._file.closed
+        np.testing.assert_array_equal(hdu.data, simple_hdu.data)
+
     def test_invalid_input_raises_error(self):
         """Test that invalid input raises ValueError."""
         with pytest.raises(ValueError, match="img must be"):
