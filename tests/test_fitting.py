@@ -1061,6 +1061,17 @@ class TestPocoMC:
         np.testing.assert_allclose(fit.weights, [0.1, 0.2, 0.7])
 
 
+class TestPools:
+    """Runs with worker pools."""
+
+    def test_dynesty_after_nautilus(self, simple_hdu):
+        """A pooled dynesty run follows a pooled nautilus run."""
+        fit = _gaussian_fitter(simple_hdu)
+        fit.run(method="nautilus", n_live=100, n_like_max=500, ncores=2)
+        fit.run(method="dynesty", nlive=50, maxiter=50, ncores=2)
+        assert np.isfinite(fit.logz)
+
+
 class TestPocoMCVectorize:
     """Tests for pocomc vectorize argument validation."""
 

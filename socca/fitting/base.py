@@ -539,6 +539,13 @@ class fitter:
 
         return lnBF_raw, seff_raw, lnBF_cor, seff_cor
 
+    def __getstate__(self):
+        """Pickle without the samplers (pools, progress bars)."""
+        state = self.__dict__.copy()
+        for key in ["sampler", "sampler_prior"]:
+            state.pop(key, None)
+        return state
+
     #   Dump results
     #   --------------------------------------------------------
     @root_only
