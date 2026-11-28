@@ -30,8 +30,9 @@ from .methods import (
 from .methods.utils import circular_quantile
 from .methods.utils import weighted_quantile
 
-from ..pool.mpi import MPI_RANK
-from ..pool.mpi import root_only
+from ..pool.mpi import MPI_COMM, MPI_RANK, MPI_SIZE
+from ..pool.mp import MultiPool, close_pools
+from ..pool.mpi import root_only, stop_ranks
 
 
 # Fitter constructor
@@ -402,6 +403,7 @@ class fitter:
 
         self.logz_prior = None
 
+        found = False
         if checkpoint is not None:
             checkpoint = os.fsdecode(checkpoint)
         if isinstance(checkpoint, str):
@@ -421,14 +423,17 @@ class fitter:
                         f"{checkpoint}.hdf5",
                     )
                 found = os.path.exists(checkpoint)
-            if found and self.method not in ["numpyro", "optimizer"]:
-                if not resume:
-                    raise ValueError(
-                        f"The checkpoint {checkpoint} exists: resume it with "
-                        "resume=True, or delete it or pass another "
-                        "checkpoint to start again."
-                    )
-                print(f"Resuming from checkpoint: {checkpoint}")
+        if MPI_SIZE > 1:
+            # the master's view: it may create the file before a worker looks
+            found = MPI_COMM.bcast(bool(found), root=0)
+        if found and self.method not in ["numpyro", "optimizer"]:
+            if not resume:
+                raise ValueError(
+                    f"The checkpoint {checkpoint} exists: resume it with "
+                    "resume=True, or delete it or pass another "
+                    "checkpoint to start again."
+                )
+            print(f"Resuming from checkpoint: {checkpoint}")
 
         if self.method in sampler_methods:
             local_vars = {
@@ -470,7 +475,13 @@ class fitter:
                 if auto_periodic:
                     kwargs["periodic"] = auto_periodic
 
-            sampler_methods[self.method](**sampler_kwargs, **kwargs)
+            opened = len(MultiPool._open)
+            try:
+                sampler_methods[self.method](**sampler_kwargs, **kwargs)
+            except BaseException as error:
+                close_pools(opened)
+                stop_ranks(error)
+                raise
         else:
             raise ValueError(f"Unknown sampling method: {self.method}")
 

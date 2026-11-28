@@ -1,12 +1,22 @@
 """Tests for socca.pool parallelization module."""
 
+import importlib.util
 import io
+import os
+import shutil
+import signal
+import subprocess
+import sys
+
 import dill
 import numpy as np
 import pytest
 
+import socca
+
 from socca.pool.mp import (
     MultiPool,
+    close_pools,
     PoolFunctionTag,
     _pool_init,
     _POOL_FUNC,
@@ -55,6 +65,16 @@ class TestMultiPool:
         expected = [float(x) ** 2 for x in inputs]
         np.testing.assert_allclose(results, expected)
         pool.close()
+
+    def test_close_pools_keeps_older_pools(self):
+        """Only pools opened after the given count are killed."""
+        older = MultiPool(2, self._square)
+        start = len(MultiPool._open)
+        newer = MultiPool(2, self._square)
+        close_pools(start)
+        assert newer not in MultiPool._open
+        assert older.map(older.likelihood, [2.0]) == [4.0]
+        older.close()
 
     def test_likelihood_returns_pool_function_tag(self):
         """Test that likelihood property returns a PoolFunctionTag."""
@@ -304,6 +324,29 @@ class TestParallelSamplingIntegration:
         mod = models.Model(gaussian)
         return fitting.fitter(img=img, mod=mod)
 
+    def test_failed_run_kills_workers(self, multi_param_fitter):
+        """A run that fails in its workers leaves no worker running."""
+        psutil = pytest.importorskip("psutil")
+
+        def fail(theta):
+            raise ZeroDivisionError("likelihood failed")
+
+        multi_param_fitter._log_likelihood = fail
+        with pytest.raises(Exception):
+            multi_param_fitter.run(
+                method="nautilus", n_live=50, n_like_max=200, ncores=2
+            )
+        workers = []
+        for child in psutil.Process().children(recursive=True):
+            try:
+                cmdline = " ".join(child.cmdline())
+            except psutil.Error:
+                continue
+            if "loky" in cmdline and "resource_tracker" not in cmdline:
+                workers.append(child)
+        _, alive = psutil.wait_procs(workers, timeout=5)
+        assert not alive
+
     def test_nautilus_parallel(self, multi_param_fitter, tmp_path):
         """Nautilus should produce valid output with ncores=2."""
         checkpoint = tmp_path / "nautilus_par.hdf5"
@@ -352,3 +395,251 @@ class TestParallelSamplingIntegration:
 
         assert multi_param_fitter.samples.shape[0] > 0
         assert np.isfinite(multi_param_fitter.logz)
+
+
+# ========================================================
+# Runs under mpiexec
+# ========================================================
+_MPI_SCRIPT = """
+import sys
+import time
+import numpy as np
+from astropy.io import fits
+from socca import data, fitting, models, noise, priors
+from socca.pool.mpi import MPI_RANK
+
+method, checkpoint, mode = sys.argv[1:]
+
+
+class MyOS(OSError):
+    def __init__(self, path):
+        super().__init__(2, "No such file", path)
+
+
+class Slot(ValueError):
+    __slots__ = ("x",)
+
+    def __init__(self, a, b):
+        super().__init__(a)
+        self.x = b
+
+    def __str__(self):
+        return f"slot {self.x}"
+
+
+class Reduce(ValueError):
+    def __reduce__(self):
+        raise TypeError("cannot pickle")
+
+
+ERRORS = dict(
+    myos=lambda: MyOS("f.txt"), slot=lambda: Slot(1, 2), reduce=lambda: Reduce("r")
+)
+
+header = fits.Header()
+header.update(NAXIS=2, NAXIS1=16, NAXIS2=16, CRPIX1=8.5, CRPIX2=8.5,
+              CRVAL1=180.0, CRVAL2=0.0, CDELT1=-1 / 3600, CDELT2=1 / 3600,
+              CTYPE1="RA---TAN", CTYPE2="DEC--TAN")
+y, x = np.mgrid[:16, :16]
+image = np.exp(-((x - 8) ** 2 + (y - 8) ** 2) / 8.0)
+scale = 2.0 if mode == "changed" else 1.0
+gaussian = models.Gaussian(xc=priors.uniform(179.999, 180.001), yc=0.0,
+                           rs=1e-3, Is=priors.uniform(0.1, 2.0))
+fit = fitting.fitter(
+    img=data.Image(fits.PrimaryHDU(image * scale, header),
+                   noise=noise.Normal(sigma=0.1)),
+    mod=models.Model(gaussian),
+)
+if mode == "raise" and MPI_RANK == 1:
+    def fail(pp):
+        raise ZeroDivisionError("likelihood failed")
+    fit._log_likelihood = fail
+if mode == "late" and MPI_RANK == 1:
+    time.sleep(5)
+if mode == "root" and MPI_RANK == 1:
+    checkpoint = None
+if mode == "unpicklable" and MPI_RANK == 0:
+    from socca.fitting.methods import nautilus
+    from socca.pool import mpi
+    fit.generator = (i for i in [])
+    nautilus.send_results = lambda f: mpi.send_results(
+        f, mpi.KWCAST + ["generator"]
+    )
+if mode in ERRORS and MPI_RANK == 0:
+    from socca.fitting.methods import nautilus
+    def fail(f):
+        raise ERRORS[mode]()
+    nautilus.send_results = fail
+kwargs = dict(emcee=dict(nsteps=10, nwalkers=4, progress=False),
+              nautilus=dict(nlive=20, n_like_max=200, verbose=False))[method]
+try:
+    fit.run(method=method, checkpoint=checkpoint,
+            resume=mode == "changed", **kwargs)
+    print(f"RESULT {MPI_RANK} {len(fit.samples)}", flush=True)
+except Exception as error:
+    name = type(error).__name__
+    if mode in ERRORS:
+        name += ":" + str(error).replace(" ", "_")
+    print(f"RESULT {MPI_RANK} {name}", flush=True)
+"""
+
+
+_MPI_POOL_SCRIPT = """
+from socca.pool.mpi import MPI_RANK, MPIPool
+
+
+class Unpicklable:
+    def __call__(self, x):
+        return x
+
+    def __reduce__(self):
+        raise TypeError("cannot pickle")
+
+
+class Unloadable(Unpicklable):
+    def __reduce__(self):
+        return (Unloadable, (), {})
+
+    def __setstate__(self, state):
+        raise TypeError("cannot unpickle")
+
+
+pool = MPIPool()
+if not pool.is_master():
+    pool.wait()
+    print(f"RESULT {MPI_RANK} closed", flush=True)
+else:
+    for func in [Unpicklable(), Unloadable()]:
+        try:
+            pool.map(func, [1, 2, 3])
+        except TypeError as error:
+            print(f"RESULT {MPI_RANK} {error}".replace("cannot ", "cannot_"))
+    print(f"RESULT {MPI_RANK} {sum(pool.map(abs, [-1, -2, -3]))}", flush=True)
+    pool.close()
+"""
+
+
+@pytest.mark.skipif(
+    importlib.util.find_spec("mpi4py") is None,
+    reason="mpi4py is not installed",
+)
+class TestMPIRun:
+    """Runs under mpiexec finish, or fail on every rank, without hanging."""
+
+    @staticmethod
+    def _mpiexec(tmp_path, *args, script=_MPI_SCRIPT):
+        # the launcher next to this python matches mpi4py's MPI
+        path = os.pathsep.join(
+            [os.path.dirname(sys.executable), os.environ.get("PATH", "")]
+        )
+        mpiexec = shutil.which("mpiexec", path=path)
+        if mpiexec is None:
+            pytest.skip("mpiexec is not available")
+
+        path = tmp_path / "run.py"
+        path.write_text(script)
+        root = os.path.dirname(os.path.dirname(socca.__file__))
+        env = dict(os.environ, PYTHONPATH=root)
+        process = subprocess.Popen(
+            [mpiexec, "-n", "2", sys.executable, str(path), *args],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env,
+            start_new_session=True,
+        )
+        try:
+            out, _ = process.communicate(timeout=120)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            pytest.fail("the MPI run hung")
+        lines = [line.split() for line in out.splitlines()]
+        return [
+            (int(line[1]), line[2]) for line in lines if line[:1] == ["RESULT"]
+        ]
+
+    def test_emcee_checkpoint(self, tmp_path):
+        """An emcee run with a checkpoint finishes under MPI."""
+        results = dict(
+            self._mpiexec(tmp_path, "emcee", str(tmp_path / "e.h5"), "fresh")
+        )
+        assert results.keys() == {0, 1}
+        assert len(set(results.values())) == 1
+        assert results[0].isdigit()
+
+    def test_late_worker(self, tmp_path):
+        """A worker that starts after the master created the checkpoint."""
+        results = dict(
+            self._mpiexec(tmp_path, "emcee", str(tmp_path / "e.h5"), "late")
+        )
+        assert results.keys() == {0, 1}
+        assert results[0].isdigit() and results[0] == results[1]
+
+    def test_refused_resume(self, tmp_path):
+        """A refused resume stops the workers too."""
+        checkpoint = str(tmp_path / "n.h5")
+        self._mpiexec(tmp_path, "nautilus", checkpoint, "fresh")
+        results = dict(
+            self._mpiexec(tmp_path, "nautilus", checkpoint, "changed")
+        )
+        assert results == {0: "ValueError", 1: "ValueError"}
+
+    def test_worker_error(self, tmp_path):
+        """An error on a worker stops every rank."""
+        results = dict(
+            self._mpiexec(
+                tmp_path, "nautilus", str(tmp_path / "n.h5"), "raise"
+            )
+        )
+        assert results == {0: "RuntimeError", 1: "RuntimeError"}
+
+    def test_emcee_bad_checkpoint(self, tmp_path):
+        """A checkpoint that cannot be created stops the workers too."""
+        results = dict(
+            self._mpiexec(
+                tmp_path, "emcee", str(tmp_path / "missing" / "e.h5"), "fresh"
+            )
+        )
+        assert results == {0: "FileNotFoundError", 1: "FileNotFoundError"}
+
+    def test_root_checkpoint(self, tmp_path):
+        """A checkpoint given on the master only."""
+        results = dict(
+            self._mpiexec(tmp_path, "emcee", str(tmp_path / "e.h5"), "root")
+        )
+        assert results.keys() == {0, 1}
+        assert results[0].isdigit() and results[0] == results[1]
+
+    def test_unpicklable_results(self, tmp_path):
+        """Results that cannot be sent stop the workers too."""
+        results = dict(
+            self._mpiexec(
+                tmp_path, "nautilus", str(tmp_path / "n.h5"), "unpicklable"
+            )
+        )
+        assert results == {0: "TypeError", 1: "TypeError"}
+
+    @pytest.mark.parametrize(
+        "mode, error",
+        [
+            ("myos", "MyOS:[Errno_2]_No_such_file:_'f.txt'"),
+            ("slot", "Slot:slot_2"),
+            ("reduce", "Reduce:r"),
+        ],
+    )
+    def test_master_error_type(self, tmp_path, mode, error):
+        """Workers raise the master's error, even if it does not unpickle."""
+        results = dict(
+            self._mpiexec(tmp_path, "nautilus", str(tmp_path / "n.h5"), mode)
+        )
+        assert results == {0: error, 1: error}
+
+    def test_unpicklable_tasks(self, tmp_path):
+        """Tasks that fail to (un)pickle raise and keep the ranks in step."""
+        results = self._mpiexec(tmp_path, script=_MPI_POOL_SCRIPT)
+        assert sorted(results) == [
+            (0, "6"),
+            (0, "cannot_pickle"),
+            (0, "cannot_unpickle"),
+            (1, "closed"),
+        ]
