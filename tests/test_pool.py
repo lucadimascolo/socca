@@ -9,10 +9,12 @@ import subprocess
 import sys
 
 import dill
+import jax.numpy as jp
 import numpy as np
 import pytest
 
 import socca
+import socca.pool.mp as mp_mod
 
 from socca.pool.mp import (
     MultiPool,
@@ -23,6 +25,7 @@ from socca.pool.mp import (
 )
 from socca.pool.mpi import (
     FunctionTag,
+    TransformTag,
     MPI_RANK,
     MPI_SIZE,
     MPI_COMM,
@@ -66,6 +69,16 @@ class TestMultiPool:
         np.testing.assert_allclose(results, expected)
         pool.close()
 
+    def test_map_transform(self):
+        """The prior transform is pre-loaded and called through its tag."""
+        pool = MultiPool(2, self._square, transform=jp.negative)
+        results = pool.map(pool.transform, [np.ones(2), np.zeros(2)])
+        np.testing.assert_allclose(results, [-np.ones(2), np.zeros(2)])
+        assert all(type(r) is np.ndarray for r in results)
+        assert type(pool.transform(np.ones(2))) is np.ndarray
+        assert pool.likelihood(3.0) == 9.0
+        pool.close()
+
     def test_close_pools_keeps_older_pools(self):
         """Only pools opened after the given count are killed."""
         older = MultiPool(2, self._square)
@@ -75,6 +88,17 @@ class TestMultiPool:
         assert newer not in MultiPool._open
         assert older.map(older.likelihood, [2.0]) == [4.0]
         older.close()
+
+    def test_tags_call_their_own_pool(self):
+        """Each pool's tags call its own functions, held by the pool."""
+        older = MultiPool(1, self._square, transform=jp.negative)
+        newer = MultiPool(1, abs)
+        assert older.likelihood(3.0) == 9.0 and newer.likelihood(-3.0) == 3.0
+        np.testing.assert_allclose(older.transform(np.ones(1)), -1.0)
+        assert newer.transform is None
+        assert mp_mod._POOL_FUNC is None and mp_mod._POOL_TRANSFORM is None
+        older.close()
+        newer.close()
 
     def test_likelihood_returns_pool_function_tag(self):
         """Test that likelihood property returns a PoolFunctionTag."""
@@ -118,16 +142,14 @@ class TestPoolInit:
 
     def test_sets_global_func(self):
         """Test that _pool_init deserializes into _POOL_FUNC."""
-        import socca.pool.mp as mp_mod
-
-        original = mp_mod._POOL_FUNC
+        original = mp_mod._POOL_FUNC, mp_mod._POOL_TRANSFORM
         try:
             func = lambda x: float(x) + 1.0  # noqa: E731
-            _pool_init(dill.dumps(func))
-            assert mp_mod._POOL_FUNC is not None
+            _pool_init(dill.dumps(func), dill.dumps(None))
             assert mp_mod._POOL_FUNC(4.0) == 5.0
+            assert mp_mod._POOL_TRANSFORM is None
         finally:
-            mp_mod._POOL_FUNC = original
+            mp_mod._POOL_FUNC, mp_mod._POOL_TRANSFORM = original
 
 
 # ========================================================
@@ -169,6 +191,17 @@ class TestFunctionTag:
             assert tag(7.0) == 14.0
         finally:
             FunctionTag._func = original
+
+    def test_transform_tag(self):
+        """TransformTag pickles by reference and calls the local transform."""
+        original = TransformTag._func
+        try:
+            TransformTag._func = jp.negative
+            tag = dill.loads(dill.dumps(TransformTag()))
+            np.testing.assert_allclose(tag(np.ones(2)), -np.ones(2))
+            assert type(tag(np.ones(2))) is np.ndarray
+        finally:
+            TransformTag._func = original
 
 
 class TestRootOnly:
@@ -365,6 +398,40 @@ class TestParallelSamplingIntegration:
         assert np.isfinite(multi_param_fitter.logz)
         assert np.isclose(multi_param_fitter.weights.sum(), 1.0)
 
+    def test_dynesty_tasks_are_small(
+        self, multi_param_fitter, monkeypatch, tmp_path
+    ):
+        """Tasks sent to dynesty workers carry tags, also on resume."""
+        sizes = []
+        limit = len(dill.dumps(multi_param_fitter)) / 10
+        original = MultiPool.map
+
+        def spy(pool, func, iterable):
+            tasks = list(iterable)
+            sizes.append(max(len(dill.dumps(x)) for x in [func, *tasks]))
+            return original(pool, func, tasks)
+
+        monkeypatch.setattr(MultiPool, "map", spy)
+        for resume in [False, True]:
+            sizes.clear()
+            multi_param_fitter.run(
+                method="dynesty",
+                ncores=2,
+                nlive=50,
+                maxiter=100,
+                checkpoint=str(tmp_path / "d.h5"),
+                resume=resume,
+            )
+            assert sizes and max(sizes) < limit
+
+    def test_dynesty_own_pool(self, multi_param_fitter):
+        """Dynesty runs with a pool that has no prior transform loaded."""
+        pool = MultiPool(2, multi_param_fitter._log_likelihood)
+        multi_param_fitter.run(
+            method="dynesty", pool=pool, nlive=50, maxiter=100, resume=False
+        )
+        assert multi_param_fitter.samples.shape[1] == 2
+
     def test_dynesty_parallel(self, multi_param_fitter):
         """Dynesty should produce valid output with ncores=2."""
         multi_param_fitter.run(
@@ -471,7 +538,8 @@ if mode in ERRORS and MPI_RANK == 0:
         raise ERRORS[mode]()
     nautilus.send_results = fail
 kwargs = dict(emcee=dict(nsteps=10, nwalkers=4, progress=False),
-              nautilus=dict(nlive=20, n_like_max=200, verbose=False))[method]
+              nautilus=dict(nlive=20, n_like_max=200, verbose=False),
+              dynesty=dict(nlive=20, maxiter=50))[method]
 try:
     fit.run(method=method, checkpoint=checkpoint,
             resume=mode == "changed", **kwargs)
@@ -566,6 +634,14 @@ class TestMPIRun:
         assert results.keys() == {0, 1}
         assert len(set(results.values())) == 1
         assert results[0].isdigit()
+
+    def test_dynesty(self, tmp_path):
+        """A dynesty run finishes under MPI."""
+        results = dict(
+            self._mpiexec(tmp_path, "dynesty", str(tmp_path / "d.h5"), "fresh")
+        )
+        assert results.keys() == {0, 1}
+        assert results[0].isdigit() and results[0] == results[1]
 
     def test_late_worker(self, tmp_path):
         """A worker that starts after the master created the checkpoint."""

@@ -3,6 +3,7 @@
 import os
 
 import dill
+import numpy as np
 from loky import ProcessPoolExecutor
 import loky.process_executor as _loky_pe
 
@@ -12,16 +13,18 @@ import loky.process_executor as _loky_pe
 _loky_pe._MAX_MEMORY_LEAK_SIZE = int(1e9)
 
 _POOL_FUNC = None
+_POOL_TRANSFORM = None
 
 
-def _pool_init(func_bytes):
-    """Initialize worker with deserialized likelihood function."""
+def _pool_init(func_bytes, transform_bytes):
+    """Initialize worker with deserialized likelihood and prior transform."""
     os.environ["JAX_ENABLE_X64"] = "True"
     import jax
 
     jax.config.update("jax_enable_x64", True)
-    global _POOL_FUNC
+    global _POOL_FUNC, _POOL_TRANSFORM
     _POOL_FUNC = dill.loads(func_bytes)
+    _POOL_TRANSFORM = dill.loads(transform_bytes)
 
 
 class PoolFunctionTag:
@@ -34,11 +37,28 @@ class PoolFunctionTag:
     full fitter state at runtime.
     """
 
+    def __init__(self, func=None):
+        # the master's own function; workers use the pre-loaded one
+        self._func = func
+
     def __call__(self, theta):  # noqa: D102
-        return float(_POOL_FUNC(theta))
+        return float((self._func or _POOL_FUNC)(theta))
 
     def __reduce__(self):  # noqa: D105
         return (PoolFunctionTag, ())
+
+
+class PoolTransformTag:
+    """Like :class:`PoolFunctionTag`, for the prior transform."""
+
+    def __init__(self, func=None):
+        self._func = func
+
+    def __call__(self, u):  # noqa: D102
+        return np.asarray((self._func or _POOL_TRANSFORM)(u))
+
+    def __reduce__(self):  # noqa: D105
+        return (PoolTransformTag, ())
 
 
 class MultiPool:
@@ -59,18 +79,20 @@ class MultiPool:
         Number of worker processes.
     likelihood : callable
         Likelihood function to evaluate in parallel.
+    transform : callable, optional
+        Prior transform to pre-load in the workers as well.
     """
 
     # pools not closed yet, shut down by fitter.run if a run fails
     _open = []
 
-    def __init__(self, processes, likelihood):
+    def __init__(self, processes, likelihood, transform=None):
+        self._likelihood, self._transform = likelihood, transform
         self._n_processes = processes
-        func_bytes = dill.dumps(likelihood)
         self._executor = ProcessPoolExecutor(
             max_workers=processes,
             initializer=_pool_init,
-            initargs=(func_bytes,),
+            initargs=(dill.dumps(likelihood), dill.dumps(transform)),
             timeout=None,
         )
         MultiPool._open.append(self)
@@ -83,7 +105,13 @@ class MultiPool:
     @property
     def likelihood(self):
         """Return a picklable proxy for the pre-loaded likelihood."""
-        return PoolFunctionTag()
+        return PoolFunctionTag(self._likelihood)
+
+    @property
+    def transform(self):
+        """Return a proxy for the pre-loaded prior transform, if any."""
+        if self._transform is not None:
+            return PoolTransformTag(self._transform)
 
     def map(self, func, iterable):
         """Map a function over an iterable in parallel."""
