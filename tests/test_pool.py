@@ -321,6 +321,22 @@ class TestSamplerPoolValidation:
         with pytest.raises(ValueError, match="Cannot specify both"):
             simple_fitter.run(method="pocomc", ncores=2, pool=2)
 
+    def test_ncores_under_mpi_raises(self, monkeypatch):
+        """Passing ncores under MPI raises."""
+        import socca.fitting.methods.utils as utils
+
+        monkeypatch.setattr(utils, "MPI_SIZE", 2)
+        with pytest.raises(ValueError, match="under MPI"):
+            utils.get_pool({"ncores": 2})
+
+    @pytest.mark.parametrize("ncores", [0, 1])
+    def test_one_core_runs_in_process(self, ncores):
+        """Fewer than 2 cores start no pool."""
+        from socca.fitting.methods.utils import get_pool
+
+        assert get_pool({"ncores": ncores}) == (None, None)
+        assert get_pool({"pool": 3}) == (None, 3)
+
     def test_optimizer_rejects_pool(self, simple_fitter):
         """Optimizer should reject pool argument."""
         with pytest.raises(ValueError, match="does not support"):

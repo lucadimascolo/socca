@@ -6,7 +6,7 @@ import scipy.special
 import numpy as np
 
 from ...models.base import _outside
-from ...pool.mpi import MPI_RANK
+from ...pool.mpi import MPI_RANK, MPI_SIZE
 
 
 def warn_unused(kwargs, method):
@@ -18,6 +18,23 @@ def warn_unused(kwargs, method):
             UserWarning,
             stacklevel=_outside(),
         )
+
+
+def get_pool(kwargs):
+    """Pop ``ncores`` or ``pool`` from kwargs; one core runs in-process."""
+    if "ncores" in kwargs and "pool" in kwargs:
+        raise ValueError("Cannot specify both 'ncores' and 'pool' arguments.")
+    pool = kwargs.pop("ncores", kwargs.pop("pool", None))
+    ncores = None
+    if isinstance(pool, int):
+        ncores = pool if pool > 1 else None
+        pool = None
+    if ncores is not None and MPI_SIZE > 1:
+        raise ValueError(
+            "Cannot use 'ncores' under MPI: each MPI process already runs "
+            "the likelihood."
+        )
+    return pool, ncores
 
 
 def changed(checkpoint):

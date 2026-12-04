@@ -3,10 +3,11 @@
 import nautilus
 import numpy as np
 import inspect
+import warnings
 
 import time
 
-from .utils import check_resume, get_imp_weights, warn_unused
+from .utils import get_pool, check_resume, get_imp_weights, warn_unused
 
 from ...pool.mpi import FunctionTag, MPIPool
 from ...pool.mpi import MPI_RANK, MPI_SIZE
@@ -100,23 +101,13 @@ def run_nautilus(
     for key in ["flive", "f_live"]:
         flive = kwargs.pop(key, flive)
 
-    if "ncores" in kwargs and "pool" in kwargs:
-        raise ValueError("Cannot specify both 'ncores' and 'pool' arguments.")
-
-    pool = None
-    for key in ["ncores", "pool"]:
-        pool = kwargs.pop(key, pool)
-
-    ncores = None
-    if isinstance(pool, int):
-        ncores = pool
-        pool = None
+    pool, ncores = get_pool(kwargs)
 
     sampler_kwargs = {}
     for key in inspect.signature(nautilus.Sampler).parameters.keys():
         if key not in [
-            "loglikelihood",
-            "prior_transform",
+            "likelihood",
+            "prior",
             "n_dim",
             "n_live",
             "filepath",
@@ -178,7 +169,7 @@ def run_nautilus(
     if MPI_RANK == 0:
         toc = time.time()
 
-    self.sampler.run(
+    converged = self.sampler.run(
         f_live=flive,
         verbose=verbose,
         discard_exploration=discard_exploration,
@@ -210,7 +201,7 @@ def run_nautilus(
             n_dim=ndims,
             **sampler_kwargs,
         )
-        self.sampler_prior.run(
+        converged &= self.sampler_prior.run(
             f_live=flive,
             verbose=verbose,
             discard_exploration=discard_exploration,
@@ -220,6 +211,12 @@ def run_nautilus(
     else:
         self.sampler_prior = None
         self.logz_prior = None
+
+    if not converged:
+        warnings.warn(
+            "nautilus stopped at n_like_max or timeout before converging: "
+            "the posterior and evidence are not final."
+        )
 
     if ncores is not None or MPI_SIZE > 1:
         pool.close()

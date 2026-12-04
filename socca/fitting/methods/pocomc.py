@@ -31,7 +31,13 @@ def _safe_ow_getattr(self, name):
 
 tqdm.utils.ObjectWrapper.__getattr__ = _safe_ow_getattr
 
-from .utils import changed, check_resume, get_imp_weights, warn_unused
+from .utils import (
+    get_pool,
+    changed,
+    check_resume,
+    get_imp_weights,
+    warn_unused,
+)
 
 from ...priors import pocomcPrior
 
@@ -179,19 +185,9 @@ def run_pocomc(
 
     progress = kwargs.pop("progress", True)
 
-    if "ncores" in kwargs and "pool" in kwargs:
-        raise ValueError("Cannot specify both 'ncores' and 'pool' arguments.")
-
     vectorize = kwargs.pop("vectorize", False)
 
-    pool = None
-    for key in ["ncores", "pool"]:
-        pool = kwargs.pop(key, pool)
-
-    ncores = None
-    if isinstance(pool, int):
-        ncores = pool
-        pool = None
+    pool, ncores = get_pool(kwargs)
 
     if vectorize and (ncores is not None or pool is not None):
         raise ValueError(

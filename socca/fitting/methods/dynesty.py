@@ -17,7 +17,7 @@ from ...pool.mpi import receive_results, send_results
 
 from ...pool.mp import MultiPool
 
-from .utils import check_resume, warn_unused
+from .utils import get_pool, check_resume, warn_unused
 
 
 #   Fitting method - Dynesty sampler
@@ -100,17 +100,7 @@ def run_dynesty(
     nlive = kwargs.pop("nlive", 1000)
     dlogz = kwargs.pop("dlogz", 0.01)
 
-    if "ncores" in kwargs and "pool" in kwargs:
-        raise ValueError("Cannot specify both 'ncores' and 'pool' arguments.")
-
-    pool = None
-    for key in ["ncores", "pool"]:
-        pool = kwargs.pop(key, pool)
-
-    ncores = None
-    if isinstance(pool, int):
-        ncores = pool
-        pool = None
+    pool, ncores = get_pool(kwargs)
 
     sampler_kwargs = {}
     for key in inspect.signature(dynesty.NestedSampler).parameters.keys():

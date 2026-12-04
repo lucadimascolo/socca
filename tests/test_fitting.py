@@ -1354,6 +1354,22 @@ class TestKeywords:
         )
         assert ("Status" in capsys.readouterr().out) == verbose
 
+    @pytest.mark.parametrize("n_like_max", [500, np.inf])
+    def test_nautilus_warns_unconverged(self, simple_hdu, n_like_max):
+        """A nautilus run stopped by n_like_max warns."""
+        import warnings
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            _gaussian_fitter(simple_hdu).run(
+                method="nautilus",
+                n_live=100,
+                n_like_max=n_like_max,
+                verbose=False,
+            )
+        stopped = ["before converging" in str(w.message) for w in caught]
+        assert any(stopped) == np.isfinite(n_like_max)
+
     def test_dynesty_seed(self, simple_hdu):
         """The dynesty backend takes seed like the other backends."""
         samples = []

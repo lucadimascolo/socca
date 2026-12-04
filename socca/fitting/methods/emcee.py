@@ -14,7 +14,7 @@ from ...pool.mpi import KWCAST, receive_results, send_results
 
 from ...pool.mp import MultiPool
 
-from .utils import check_resume, warn_unused
+from .utils import get_pool, check_resume, warn_unused
 
 
 #   Fitting method - emcee sampler
@@ -140,17 +140,7 @@ def run_emcee(
 
     seed = kwargs.pop("seed", None)
 
-    if "ncores" in kwargs and "pool" in kwargs:
-        raise ValueError("Cannot specify both 'ncores' and 'pool' arguments.")
-
-    pool = None
-    for key in ["ncores", "pool"]:
-        pool = kwargs.pop(key, pool)
-
-    ncores = None
-    if isinstance(pool, int):
-        ncores = pool
-        pool = None
+    pool, ncores = get_pool(kwargs)
 
     def log_posterior(theta):
         lp = log_prior(theta)
