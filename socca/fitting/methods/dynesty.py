@@ -216,7 +216,7 @@ def run_dynesty(
     else:
         self.logz_prior = None
 
-    if pool is not None:
+    if ncores is not None or MPI_SIZE > 1:
         pool.close()
 
     if MPI_SIZE > 1:

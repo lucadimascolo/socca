@@ -433,12 +433,14 @@ class TestParallelSamplingIntegration:
             assert sizes and max(sizes) < limit
 
     def test_dynesty_own_pool(self, multi_param_fitter):
-        """Dynesty runs with a pool that has no prior transform loaded."""
+        """Dynesty runs with a user's pool, and leaves it open."""
         pool = MultiPool(2, multi_param_fitter._log_likelihood)
         multi_param_fitter.run(
             method="dynesty", pool=pool, nlive=50, maxiter=100, resume=False
         )
         assert multi_param_fitter.samples.shape[1] == 2
+        assert pool in MultiPool._open
+        pool.close()
 
     def test_dynesty_parallel(self, multi_param_fitter):
         """Dynesty should produce valid output with ncores=2."""

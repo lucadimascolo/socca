@@ -301,7 +301,7 @@ def run_pocomc(
         **sampler_kwargs,
     )
 
-    if MPI_SIZE > 1 and MPI_RANK == 0 or isinstance(pool, int):
+    if MPI_SIZE > 1 and MPI_RANK == 0 or ncores is not None:
         toc = time.time()
 
     self.sampler.run(
@@ -311,7 +311,7 @@ def run_pocomc(
         **run_kwargs,
     )
 
-    if MPI_SIZE > 1 and MPI_RANK == 0 or isinstance(pool, int):
+    if MPI_SIZE > 1 and MPI_RANK == 0 or ncores is not None:
         tic = time.time()
 
         dt = tic - toc
@@ -343,7 +343,7 @@ def run_pocomc(
         self.sampler_prior = None
         self.logz_prior = None
 
-    if pool is not None:
+    if ncores is not None or MPI_SIZE > 1:
         pool.close()
 
     if MPI_SIZE > 1:
