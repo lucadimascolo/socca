@@ -751,6 +751,40 @@ class TestgNFW:
         gnfw.rz = np.logspace(-2, 0, 5)
         with pytest.raises(ValueError, match="model changed"):
             fit._checkmodel()
+        gnfw.rz = np.logspace(-7, 2, 1000)
+        fit = socca.fitter(img, models.Model(gnfw))
+        gnfw.quadrature = "adaptive"
+        with pytest.raises(ValueError, match="model changed"):
+            fit._checkmodel()
+
+    @pytest.mark.parametrize("interpolate", [True, False])
+    def test_adaptive_quadrature(self, interpolate):
+        """The adaptive quadrature agrees with the fixed rule."""
+        r = jp.logspace(-6, -1, 40)
+        args = (1.0, 0.01, 1.2, 4.5, 0.4)
+        maps = [
+            np.asarray(
+                models.gNFW(quadrature=q, interpolate=interpolate).profile(
+                    r, *args
+                )
+            )
+            for q in ["fixed", "adaptive"]
+        ]
+        np.testing.assert_allclose(maps[1], maps[0], rtol=1e-9)
+
+    def test_unknown_quadrature(self):
+        """A quadrature other than fixed or adaptive raises."""
+        with pytest.raises(ValueError, match="Unknown quadrature"):
+            models.gNFW(quadrature="simpson")
+
+    def test_pickle_without_quadrature(self):
+        """A gNFW pickled before quadrature and eps existed loads."""
+        gnfw = models.gNFW()
+        state = gnfw.__getstate__()
+        del state["_quadrature"], state["_eps"]
+        loaded = models.gNFW.__new__(models.gNFW)
+        loaded.__setstate__(state)
+        assert (loaded.quadrature, loaded.eps) == ("fixed", 1e-8)
 
     def test_numerics_rebuild_profile(self):
         """Changing eps, rz or interpolate after a first use takes effect."""

@@ -153,7 +153,9 @@ gamma    [] : 3.0810E-01 | Inner slope
 Ic  [image] : None       | Characteristic surface brightness
 ```
 
-The numerical settings `rz` (grid of dimensionless radii: its first and last values and its size), `interpolate` (whether to use that grid) and `emulator` (`True`, a checkpoint path, or `None`/`False`) can also be changed after construction, which recompiles the profile; `rz` is stored read-only, so assign a new grid rather than editing it in place. Inside a `Disk` or an `Ellipsoid`, a `gNFW` contributes its 3D density instead, and none of these settings is used.
+The projection is computed by numerical integration, with `quadrature="fixed"` (default, a Gauss-Legendre rule accurate to about $10^{-10}$) or `quadrature="adaptive"` (adaptive Gauss-Kronrod quadrature to the relative tolerance `eps`, default $10^{-8}$, about 10 times slower), or with a pre-trained emulator (`emulator=True`, or the path of a checkpoint; it needs `flax`), which takes precedence over `quadrature`.
+
+The numerical settings `quadrature`, `eps`, `rz` (grid of dimensionless radii: its first and last values and its size), `interpolate` (whether to use that grid) and `emulator` (`True`, a checkpoint path, or `None`/`False`) can also be changed after construction, which recompiles the profile; `rz` is stored read-only, so assign a new grid rather than editing it in place. Inside a `Disk` or an `Ellipsoid`, a `gNFW` contributes its 3D density instead, and none of these settings is used.
 
 
 #### Power

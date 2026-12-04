@@ -30,7 +30,7 @@ Inside a `Disk` or an `Ellipsoid`, a `gNFW` profile now contributes its 3D densi
 
 ## `gNFW` projection
 
-The projection is now computed with a fixed Gauss-Legendre rule and interpolated with cubic Hermite in log-log on a grid adapted to the slopes, instead of adaptive quadrature and linear interpolation: maps change by up to about $10^{-2}$ of $I_c$ (the error of the earlier projection). `eps` is no longer an option, and `rz` now only sets the ends and the size of a log-spaced grid. A $\gamma \geq 1$ gives a zero map instead of invalid values.
+The projection is now computed with a fixed Gauss-Legendre rule and interpolated with cubic Hermite in log-log on a grid adapted to the slopes, instead of adaptive quadrature and linear interpolation: maps change by up to about $10^{-2}$ of $I_c$ (the error of the earlier projection). Adaptive quadrature is still available with `quadrature="adaptive"`, where `eps` is now a relative tolerance only, and `rz` now only sets the ends and the size of a log-spaced grid. A $\gamma \geq 1$ gives a zero map instead of invalid values.
 
 ## `Ellipsoid`: line-of-sight integration
 

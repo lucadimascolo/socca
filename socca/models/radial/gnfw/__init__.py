@@ -24,8 +24,8 @@ class gNFW(Profile):
     By default the projected surface brightness is computed via numerical
     Abel integration (a fixed Gauss-Legendre rule, accurate to about 1e-10)
     on a 1D radial grid that is then interpolated onto the image pixels.
-    Direct per-pixel integration is also available, as well as a
-    pre-trained MLP emulator. A gamma of 1 or more, where the central
+    Adaptive quadrature, direct per-pixel integration and a pre-trained MLP
+    emulator are also available. A gamma of 1 or more, where the central
     brightness Ic is infinite, gives a zero map.
 
     Parameters
@@ -36,6 +36,12 @@ class gNFW(Profile):
         a file-system path (``str`` or :class:`~pathlib.Path`) to load a
         custom checkpoint, or ``None`` (default) or ``False`` to use
         numerical integration. The emulator requires ``flax``.
+    quadrature : str, optional
+        Numerical integration without the emulator: ``"fixed"`` (default),
+        a Gauss-Legendre rule, or ``"adaptive"``, adaptive Gauss-Kronrod
+        quadrature to the relative tolerance ``eps`` (slower).
+    eps : float, optional
+        Relative tolerance of the adaptive quadrature. Default is 1e-8.
     interpolate : bool, optional
         Selects the evaluation strategy. If ``True`` (default) the profile
         is computed on a 1D radial grid and the result is interpolated to
@@ -52,7 +58,8 @@ class gNFW(Profile):
 
     Notes
     -----
-    emulator, interpolate and rz can also be set after creation,
+    emulator, quadrature, eps, interpolate and rz can also be set after
+    creation,
     which recompiles the profile. Inside a Disk or Ellipsoid the 3D gNFW
     density, equal to Ic at rc, is used instead of its projection, so
     these settings do not apply there.
@@ -71,6 +78,8 @@ class gNFW(Profile):
 
         self.rz = kwargs.get("rz", np.logspace(-7, 2, 1000))
         self.interpolate = kwargs.get("interpolate", True)
+        self.quadrature = kwargs.get("quadrature", "fixed")
+        self.eps = kwargs.get("eps", 1.00e-08)
 
         self.emulator = kwargs.get("emulator", None)
 
@@ -177,7 +186,15 @@ class gNFW(Profile):
         if not self.interpolate:
             self.profile = jax.jit(
                 lambda r, Ic, rc, alpha, beta, gamma: gNFW._profile_switch(
-                    r, Ic, rc, alpha, beta, gamma, emul_model=model
+                    r,
+                    Ic,
+                    rc,
+                    alpha,
+                    beta,
+                    gamma,
+                    emul_model=model,
+                    eps=self.eps,
+                    quadrature=self.quadrature,
                 )
             )
             return
@@ -195,7 +212,9 @@ class gNFW(Profile):
                 lo, hi = lnrz
             rz = jp.exp(jax.lax.stop_gradient(jp.linspace(lo, hi, n)))
             if model is None:
-                line = integral(rz, alpha, beta, gamma)
+                line = integral(
+                    rz, alpha, beta, gamma, self.eps, self.quadrature
+                )
                 line = line / getzero(alpha, beta, gamma)
             else:
                 line = model(rz, alpha, beta, gamma, log=False)
@@ -240,6 +259,8 @@ class gNFW(Profile):
 
     def __setstate__(self, state):
         """Restore state and rebuild profile from current source."""
+        state.setdefault("_quadrature", "fixed")
+        state.setdefault("_eps", 1.00e-08)
         super().__setstate__(state)
         rz = np.array(self.rz)
         rz.flags.writeable = False  # unpickled arrays are writable again
@@ -267,7 +288,33 @@ class gNFW(Profile):
 
     def _numerics_key(self):
         """Return the settings that change the profile but are not parameters."""
-        return (self.interpolate, self.rz.tobytes(), self.emulator)
+        return (
+            self.interpolate,
+            self.rz.tobytes(),
+            self.emulator,
+            self.quadrature,
+            self.eps,
+        )
+
+    @property
+    def quadrature(self):  # noqa: D102
+        return self._quadrature
+
+    @quadrature.setter
+    def quadrature(self, value):  # noqa: D102
+        if value not in ("fixed", "adaptive"):
+            raise ValueError(
+                f"Unknown quadrature {value!r}: use 'fixed' or 'adaptive'."
+            )
+        self._numerics("quadrature", value)
+
+    @property
+    def eps(self):  # noqa: D102
+        return self._eps
+
+    @eps.setter
+    def eps(self, value):  # noqa: D102
+        self._numerics("eps", value)
 
     @property
     def rz(self):  # noqa: D102
@@ -357,7 +404,17 @@ class gNFW(Profile):
         return Ic * jp.where(x > 0, jp.exp(log), zero)
 
     @staticmethod
-    def _profile_switch(r, Ic, rc, alpha, beta, gamma, emul_model=None):
+    def _profile_switch(
+        r,
+        Ic,
+        rc,
+        alpha,
+        beta,
+        gamma,
+        emul_model=None,
+        eps=1.00e-08,
+        quadrature="fixed",
+    ):
         """
         Compute projected gNFW surface brightness.
 
@@ -378,6 +435,10 @@ class gNFW(Profile):
         emul_model : MLP, optional
             Pre-trained emulator instance. If None, the profile is computed
             via numerical Abel integration. Default is None.
+        eps : float, optional
+            Relative tolerance of the adaptive quadrature.
+        quadrature : str, optional
+            ``"fixed"`` or ``"adaptive"`` numerical integration.
 
         Returns
         -------
@@ -396,7 +457,7 @@ class gNFW(Profile):
         safe_x = jp.where(x > 0, x, jp.ones_like(x))
         if emul_model is None:
             y0 = getzero(alpha, beta, gamma)
-            mz = integral(safe_x, alpha, beta, gamma) / y0
+            mz = integral(safe_x, alpha, beta, gamma, eps, quadrature) / y0
         else:
             mz = emul_model(safe_x, alpha, beta, gamma, log=False)
         mz = jp.where(finite, Ic * jp.where(x > 0, mz, 1.00), 0.00)

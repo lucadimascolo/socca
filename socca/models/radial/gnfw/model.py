@@ -4,6 +4,7 @@ import jax
 import jax.numpy as jp
 import jax.scipy.special
 import numpy as np
+from quadax import quadgk
 
 
 @jax.jit
@@ -101,12 +102,37 @@ def integrand(u, xc, alpha, beta, gamma):
     return jp.exp(_lnxprofile(lnx, alpha, beta, gamma))
 
 
-def integral(xc, alpha, beta, gamma, nodes=(32, 16)):
+def integral_(xc, alpha, beta, gamma, eps=1.00e-08):
+    """Compute the Abel-projected gNFW integral at one projected radius xc > 0."""
+    # breakpoint at the peak of x p(x), x^alpha = (1 - gamma) / (beta - 1)
+    peak = jp.exp(jp.log((1.00 - gamma) / (beta - 1.00)) / alpha) / xc
+    upeak = jax.lax.stop_gradient(jp.arccosh(jp.maximum(peak, 1.00)))
+    # quadax errs (status 8) on a first interval below ~1e-8
+    upeak = jp.where(upeak < 1.00e-03, 0.00, upeak)
+    factor = quadgk(
+        integrand,
+        (0.00, upeak, jp.inf),
+        args=(xc, alpha, beta, gamma),
+        # relative only: J spans ~1e-38 (gamma = -5) to ~1e2 (gamma -> 1)
+        epsabs=0.00,
+        epsrel=eps,
+    )
+    return 2.00 * factor[0]
+
+
+def integral(
+    xc, alpha, beta, gamma, eps=1.00e-08, quadrature="fixed", nodes=(32, 16)
+):
     """Compute the Abel-projected gNFW integral at the projected radii xc > 0.
 
-    Gauss-Legendre rule of ``nodes`` (panels, points per panel) on the window
-    in u that holds the integral.
+    ``quadrature`` is ``"fixed"`` (Gauss-Legendre rule of ``nodes``, panels
+    and points per panel, on the window in u that holds the integral) or
+    ``"adaptive"`` (quadgk to the relative tolerance ``eps``).
     """
+    if quadrature == "adaptive":
+        return jax.vmap(integral_, in_axes=(0, None, None, None, None))(
+            xc, alpha, beta, gamma, eps
+        )
     panels, points = nodes
     t, w = np.polynomial.legendre.leggauss(points)
     t = ((np.arange(panels)[:, None] + 0.50 * (t + 1.00)) / panels).ravel()
