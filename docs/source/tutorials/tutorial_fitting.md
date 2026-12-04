@@ -314,6 +314,17 @@ Ie    :  3.0145E-01 [+2.9658E-03/-2.9120E-03]
 
 Both median value and uncertainties for each parameter are computed from the weighted posterior samples stored in `fit.samples` and `fit.weights`. For {ref}`periodic parameters <periodic-parameters>` (listed in `fit.periodic`), whose prior spans whole periods, these are computed with a circular-aware quantile that recenters the samples on their circular mean before taking quantiles, so a posterior straddling the wrap boundary (e.g. clustered around `theta = 0` &equiv; `theta = pi`) is still summarized correctly instead of spuriously spanning most of the period. The values are reported within the prior's range, `[low, low + period)`: with a `uniform(-pi/2, pi/2)` prior on `theta`, a posterior around 0 has a median near 0, not near `pi`.
 
+`print(fit)` gives the whole picture in one table: every model parameter with its prior (or fixed value, or tie) and, after a run, its result, under a line on the run (the number of samples, their effective number and the log-evidence, or the optimizer starts and whether the best converged):
+
+```python
+>>> print(fit)
+socca fitter: 2 component(s), 7 free parameter(s)
+  results: nautilus, 13400 samples, ESS 10032, log Z = 166.85
+  parameter            prior                       value
+  comp_00_xc [deg]     Uniform [19.999, 20.001]    2.0000E+01 +8.14E-07/-8.05E-07
+  ...
+```
+
 The underlying quantiles can also be retrieved directly via `fit.getquantiles()`, which returns an array of shape `(n_free_parameters, n_quantiles)` and dispatches to the same circular-aware logic per parameter:
 
 ```python

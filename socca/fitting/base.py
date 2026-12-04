@@ -8,6 +8,7 @@ import numpy as np
 import numpyro.distributions
 
 from ..models.base import _REFIT, _support_bounds, _whole_periods
+from ..models.base import _format_value
 from ..plotting import Plotter
 
 import inspect
@@ -983,6 +984,70 @@ class fitter:
 
     #   Print best-fit parameters
     #   --------------------------------------------------------
+    def _intervals(self):
+        """Median and the distances to the 84th and 16th percentiles."""
+        out = []
+        for (p16, p50, p84), circ in zip(
+            self.getquantiles([0.16, 0.50, 0.84]), self._circular()
+        ):
+            upper, lower = p84 - p50, p50 - p16
+            if circ is not None:
+                half = circ[0] / 2.00
+                upper = (upper + half) % circ[0] - half
+                lower = (lower + half) % circ[0] - half
+            out.append((p50, upper, lower))
+        return out
+
+    def __repr__(self):
+        """Table of the parameters, their priors and the last results."""
+        results = getattr(self, "results", None)
+        samples = getattr(self, "samples", None)
+        head, values = None, {}
+        if getattr(self, "method", None) == "optimizer" and results:
+            optima = getattr(self, "optima", [results])
+            status = "converged" if results.success else "not converged"
+            head = f"optimizer, best of {len(optima)} start(s), {status}"
+            values = {
+                label: f"{value:.4E}"
+                for label, value in zip(self.labels, results.parameters)
+            }
+        elif samples is not None:
+            weights = np.asarray(self.weights, dtype=float)
+            ess = weights.sum() ** 2 / (weights**2).sum()
+            head = f"{self.method}, {len(samples)} samples, ESS {ess:.0f}"
+            if getattr(self, "logz", None) is not None:
+                head += f", log Z = {float(self.logz):.2f}"
+            values = {
+                label: f"{p50:.4E} +{upper:.2E}/-{lower:.2E}"
+                for label, (p50, upper, lower) in zip(
+                    self.labels, self._intervals()
+                )
+            }
+
+        rows = [("parameter", "prior", "value" if values else "")]
+        for key in self.mod.params:
+            unit = self.mod.units[key]
+            prior = _format_value(self.mod.priors[key], self.mod._source_label)
+            rows.append(
+                (
+                    f"{key} [{unit}]" if unit else key,
+                    prior,
+                    values.get(key, ""),
+                )
+            )
+        width = [max(len(row[i]) for row in rows) for i in range(2)]
+        lines = [
+            f"socca fitter: {len(self.mod.type)} component(s), "
+            f"{len(self.labels)} free parameter(s)"
+        ]
+        if head is not None:
+            lines.append(f"  results: {head}")
+        lines += [
+            f"  {name:<{width[0]}}  {prior:<{width[1]}}  {value}".rstrip()
+            for name, prior, value in rows
+        ]
+        return "\n".join(lines)
+
     @root_only
     def parameters(self):
         """
@@ -1010,12 +1075,7 @@ class fitter:
         print("\nBest-fit parameters")
         print("=" * 40)
 
-        qvals = (
-            None
-            if self.method == "optimizer"
-            else self.getquantiles([0.16, 0.50, 0.84])
-        )
-        circular = self._circular()
+        intervals = None if self.method == "optimizer" else self._intervals()
 
         # Group parameters by component
         components = {}
@@ -1041,20 +1101,7 @@ class fitter:
                         f"{param:<{max_len}} : {self.results.parameters[pi]:11.4E}"
                     )
                 else:
-                    p16, p50, p84 = qvals[pi]
-
-                    if circular[pi] is not None:
-                        period = circular[pi][0]
-                        upper = (p84 - p50 + period / 2.00) % period - (
-                            period / 2.00
-                        )
-                        lower = (p50 - p16 + period / 2.00) % period - (
-                            period / 2.00
-                        )
-                    else:
-                        upper = p84 - p50
-                        lower = p50 - p16
-
+                    p50, upper, lower = intervals[pi]
                     print(
                         f"{param:<{max_len}} : {p50:11.4E} [+{upper:10.4E}/-{lower:10.4E}]"
                     )

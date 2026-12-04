@@ -1819,3 +1819,33 @@ class TestRunState:
         fit._log_likelihood = lambda theta: jp.nan
         with pytest.raises(ValueError, match="not finite at any of 64"):
             fit.run(method="nautilus", verbose=False)
+
+
+class TestRepr:
+    """print(fit) lists the priors and the results of the last run."""
+
+    def test_before_run(self, simple_hdu):
+        """Before a run: the priors, with no results."""
+        text = repr(_gaussian_fitter(simple_hdu))
+        assert text.startswith("socca fitter: 1 component(s), 2 free")
+        assert "results" not in text
+        assert "comp_00_rs [deg]" in text and "Uniform [" in text
+
+    def test_optimizer(self, simple_hdu):
+        """After the optimizer: the best of the starts."""
+        fit = _gaussian_fitter(simple_hdu)
+        fit.run(method="optimizer", nstarts=2, seed=0)
+        text = repr(fit)
+        assert "optimizer, best of 2 start(s), converged" in text
+        assert f"{fit.results.parameters[0]:.4E}" in text
+
+    def test_samples(self, simple_hdu):
+        """After a sampler: median, 16-84% range, ESS and log Z."""
+        fit = _gaussian_fitter(simple_hdu)
+        fit.method, fit.logz = "nautilus", -1.234
+        fit.samples = np.random.default_rng(0).normal(180.0, 1.0, (400, 2))
+        fit.weights = np.r_[np.ones(200), np.zeros(200)]
+        text = repr(fit)
+        assert "nautilus, 400 samples, ESS 200, log Z = -1.23" in text
+        p50, upper, _ = fit._intervals()[0]
+        assert f"{p50:.4E} +{upper:.2E}/-" in text
