@@ -112,15 +112,10 @@ def test_profile_gradients(name, fun, base, grid):
         _check(fun, kwargs, x)
 
 
-_GNFW_QUAD = pytest.mark.xfail(
-    reason="gNFW quadrature gradients are unreliable until fix/gnfw",
-)
-
-
 @pytest.mark.parametrize(
     "emulator",
     [
-        pytest.param(None, marks=_GNFW_QUAD),
+        None,
         pytest.param(
             True,
             marks=pytest.mark.skipif(
@@ -245,7 +240,7 @@ def _bridge(cls):
 COMPONENTS = [
     ("Sersic2D", _sersic2d),
     ("Beta2D", _beta2d),
-    pytest.param("gNFW2D", _gnfw2d, marks=_GNFW_QUAD, id="gNFW2D"),
+    ("gNFW2D", _gnfw2d),
     ("Disk face-on", _disk(0.0)),
     ("Disk inclined", _disk(1.0)),
     ("Disk edge-on", _disk(np.pi / 2)),

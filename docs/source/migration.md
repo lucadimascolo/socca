@@ -28,6 +28,10 @@ To convert an amplitude from an earlier fit, multiply it by $2\,(1 - e_{\mathrm{
 
 Inside a `Disk` or an `Ellipsoid`, a `gNFW` profile now contributes its 3D density, normalized to `Ic` at $r = r_c$, instead of its projection. Fits of these models with an earlier version have no exact conversion.
 
+## `gNFW` projection
+
+The projection is now computed with a fixed Gauss-Legendre rule and interpolated with cubic Hermite in log-log on a grid adapted to the slopes, instead of adaptive quadrature and linear interpolation: maps change by up to about $10^{-2}$ of $I_c$ (the error of the earlier projection). `eps` is no longer an option, and `rz` now only sets the ends and the size of a log-spaced grid. A $\gamma \geq 1$ gives a zero map instead of invalid values.
+
 ## `Ellipsoid`: line-of-sight integration
 
 `losdepth` now defaults to infinity and, if finite, caps the ellipsoidal radius $m$ rather than the line-of-sight coordinate $|z|$. `losbins` is now the number of quadrature nodes (default 128, was 200 trapezoid bins). Scripts that set a finite `losdepth` as a half-depth along the line of sight are not caught: remove it, or set it to the radius beyond which the density is negligible.

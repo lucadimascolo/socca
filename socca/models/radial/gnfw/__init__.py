@@ -7,7 +7,7 @@ import numpy as np
 from ... import config
 from ...base import _warn_range
 from ..base import Profile
-from .model import getzero, integral
+from .model import bounds, getzero, integral
 
 __all__ = ["gNFW"]
 
@@ -22,9 +22,11 @@ class gNFW(Profile):
     intermediate (alpha), and outer (beta) slopes.
 
     By default the projected surface brightness is computed via numerical
-    Abel integration on a 1D radial grid that is then interpolated onto the
-    image pixels (accurate and fast). Direct per-pixel integration is also
-    available, as well as a pre-trained MLP emulator.
+    Abel integration (a fixed Gauss-Legendre rule, accurate to about 1e-10)
+    on a 1D radial grid that is then interpolated onto the image pixels.
+    Direct per-pixel integration is also available, as well as a
+    pre-trained MLP emulator. A gamma of 1 or more, where the central
+    brightness Ic is infinite, gives a zero map.
 
     Parameters
     ----------
@@ -42,15 +44,15 @@ class gNFW(Profile):
         both the numerical integration and emulator paths.
     rz : array-like, optional
         Radial grid (in units of rc) for the interpolation path. Only used
-        when ``interpolate`` is True. Default is logspace(-7, 2, 1000).
-        It is stored read-only: assign a new grid to change it.
-    eps : float, optional
-        Absolute and relative quadrature tolerance. Only used when there
-        is no emulator. Default is 1e-8.
+        when ``interpolate`` is True. Its first and last values and its
+        size set a log-spaced grid, which the quadrature widens to where
+        the profile follows its inner and outer power laws. Default is
+        logspace(-7, 2, 1000). It is stored read-only: assign a new grid
+        to change it.
 
     Notes
     -----
-    emulator, interpolate, rz and eps can also be set after creation,
+    emulator, interpolate and rz can also be set after creation,
     which recompiles the profile. Inside a Disk or Ellipsoid the 3D gNFW
     density, equal to Ic at rc, is used instead of its projection, so
     these settings do not apply there.
@@ -68,7 +70,6 @@ class gNFW(Profile):
         self.gamma = kwargs.get("gamma", config.gNFW.gamma)
 
         self.rz = kwargs.get("rz", np.logspace(-7, 2, 1000))
-        self.eps = kwargs.get("eps", 1.00e-08)
         self.interpolate = kwargs.get("interpolate", True)
 
         self.emulator = kwargs.get("emulator", None)
@@ -173,21 +174,63 @@ class gNFW(Profile):
         """Build (or rebuild) the JIT-compiled profile from current code."""
         model = self._emulator_model
 
-        def _profile(r, Ic, rc, alpha, beta, gamma):
-            return gNFW._profile_switch(
-                r, Ic, rc, alpha, beta, gamma, emul_model=model, eps=self.eps
-            )
-
-        if self.interpolate:
+        if not self.interpolate:
             self.profile = jax.jit(
-                lambda r, Ic, rc, alpha, beta, gamma: jp.interp(
-                    r / rc,
-                    self.rz,
-                    _profile(self.rz * rc, Ic, rc, alpha, beta, gamma),
+                lambda r, Ic, rc, alpha, beta, gamma: gNFW._profile_switch(
+                    r, Ic, rc, alpha, beta, gamma, emul_model=model
                 )
             )
-        else:
-            self.profile = jax.jit(_profile)
+            return
+
+        n = self.rz.size
+        lnrz = np.log(self.rz[[0, -1]])
+
+        def _profile(r, Ic, rc, alpha, beta, gamma):
+            # gamma >= 1: zero, projected with a finite gamma for gradients
+            finite = gamma < 1.00
+            gamma = jp.where(finite, gamma, 0.50)
+            if model is None:
+                lo, hi = bounds(alpha, beta, gamma, *lnrz)
+            else:
+                lo, hi = lnrz
+            rz = jp.exp(jax.lax.stop_gradient(jp.linspace(lo, hi, n)))
+            if model is None:
+                line = integral(rz, alpha, beta, gamma)
+                line = line / getzero(alpha, beta, gamma)
+            else:
+                line = model(rz, alpha, beta, gamma, log=False)
+
+            x = r / rc
+            # logs apart: rz[-1] / rz[0] overflows past e^709.8
+            cells = (n - 1) / (jp.log(rz[-1]) - jp.log(rz[0]))
+            u = (jp.log(jp.clip(x, rz[0], rz[-1])) - jp.log(rz[0])) * cells
+            i = jp.clip(jp.floor(u).astype(int), 0, n - 2)
+            s = u - i
+            # cubic Hermite in ln J against ln x, slopes per cell
+            y = jp.log(line)
+            d = jp.gradient(y)
+            mz = (
+                (1.00 - 3.00 * s**2 + 2.00 * s**3) * y[i]
+                + (s - 2.00 * s**2 + s**3) * d[i]
+                + (3.00 * s**2 - 2.00 * s**3) * y[i + 1]
+                + (s**3 - s**2) * d[i + 1]
+            )
+            # past rz[-1], ln J goes on along its last slope, capped at 0
+            far = (jp.log(jp.maximum(x, rz[-1])) - jp.log(rz[-1])) * cells
+            mz = jp.exp(mz + jp.minimum(d[-1], 0.00) * far)
+            # below rz[0], 1 - J/J(0) goes as x^(1 - gamma), or x^2 for
+            # gamma < -1
+            z = jp.minimum(x / rz[0], 1.00)
+            pos = z > 0.00
+            f = jp.where(
+                pos,
+                jp.where(pos, z, 1.00) ** jp.minimum(1.00 - gamma, 2.00),
+                0.00,
+            )
+            mz = jp.where(z < 1.00, 1.00 - (1.00 - line[0]) * f, mz)
+            return jp.where(finite, Ic * mz, 0.00)
+
+        self.profile = jax.jit(_profile)
 
     def __getstate__(self):
         """Drop the compiled profile, rebuilt on unpickling."""
@@ -224,7 +267,7 @@ class gNFW(Profile):
 
     def _numerics_key(self):
         """Return the settings that change the profile but are not parameters."""
-        return (self.eps, self.interpolate, self.rz.tobytes(), self.emulator)
+        return (self.interpolate, self.rz.tobytes(), self.emulator)
 
     @property
     def rz(self):  # noqa: D102
@@ -235,14 +278,6 @@ class gNFW(Profile):
         rz = np.array(value, dtype=np.float64)
         rz.flags.writeable = False  # edits in place would not recompile
         self._numerics("rz", rz)
-
-    @property
-    def eps(self):  # noqa: D102
-        return self._eps
-
-    @eps.setter
-    def eps(self, value):  # noqa: D102
-        self._numerics("eps", value)
 
     @property
     def interpolate(self):  # noqa: D102
@@ -307,7 +342,7 @@ class gNFW(Profile):
             "gamma",
             upper=1,
             upper_strict=True,
-            note="This might lead to unphysical models.",
+            note="The map is zero there (Ic would be infinite).",
         )
         self._gamma = value
 
@@ -322,9 +357,7 @@ class gNFW(Profile):
         return Ic * jp.where(x > 0, jp.exp(log), zero)
 
     @staticmethod
-    def _profile_switch(
-        r, Ic, rc, alpha, beta, gamma, emul_model=None, eps=1.00e-08
-    ):
+    def _profile_switch(r, Ic, rc, alpha, beta, gamma, emul_model=None):
         """
         Compute projected gNFW surface brightness.
 
@@ -345,9 +378,6 @@ class gNFW(Profile):
         emul_model : MLP, optional
             Pre-trained emulator instance. If None, the profile is computed
             via numerical Abel integration. Default is None.
-        eps : float, optional
-            Absolute and relative quadrature tolerance. Only used when
-            ``emul_model`` is None. Default is 1e-8.
 
         Returns
         -------
@@ -360,11 +390,14 @@ class gNFW(Profile):
         (see :func:`~socca.models.radial.gnfw.model.getzero`).
         """
         shape = r.shape
+        finite = gamma < 1.00
+        gamma = jp.where(finite, gamma, 0.50)
         x = (r / rc).ravel()
         safe_x = jp.where(x > 0, x, jp.ones_like(x))
         if emul_model is None:
             y0 = getzero(alpha, beta, gamma)
-            mz = integral(safe_x, alpha, beta, gamma, eps) / y0
+            mz = integral(safe_x, alpha, beta, gamma) / y0
         else:
             mz = emul_model(safe_x, alpha, beta, gamma, log=False)
-        return (Ic * jp.where(x > 0, mz, jp.ones_like(x))).reshape(shape)
+        mz = jp.where(finite, Ic * jp.where(x > 0, mz, 1.00), 0.00)
+        return mz.reshape(shape)

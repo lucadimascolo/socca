@@ -132,7 +132,7 @@ $$
 
 and $x = r/r_c$ is a dimensionless integration variable. The parameters $\alpha$, $\beta$, and $\gamma$ control the intermediate, outer, and inner slopes of the profile, respectively. The normalization is chosen such that $I(0) = I_c$, i.e. $I_c$ is the central surface brightness in units of the input data.
 
-The integral is computed numerically using Gauss-Kronrod adaptive quadrature, as implemented in [`quadax`](https://github.com/f0uriest/quadax). To improve computational efficiency, the profile is evaluated over a logarithmically spaced grid of dimensionless radii and then interpolated onto the two-dimensional coordinate grid on the fly during model evaluation. 
+The integral is computed numerically with a fixed Gauss-Legendre rule in $u$, with $x = (r/r_c)\cosh u$, over the range of $u$ that holds the integral, accurate to about $10^{-10}$ and with gradients with respect to every parameter. To improve computational efficiency, the profile is evaluated over a logarithmically spaced grid of dimensionless radii, widened to where the profile follows its inner and outer power laws, and then interpolated (cubic Hermite in $\ln \xi$ against $\ln x$, to about $10^{-6}$) onto the two-dimensional coordinate grid on the fly during model evaluation. Values of $\gamma \geq 1$, where $I_c$ would be infinite, give a zero map. 
 
 ```python
 >>> from socca.models import gNFW
@@ -153,7 +153,7 @@ gamma    [] : 3.0810E-01 | Inner slope
 Ic  [image] : None       | Characteristic surface brightness
 ```
 
-The numerical settings `eps` (quadrature tolerance), `rz` (grid of dimensionless radii), `interpolate` (whether to use that grid) and `emulator` (`True`, a checkpoint path, or `None`/`False`) can also be changed after construction, which recompiles the profile; `rz` is stored read-only, so assign a new grid rather than editing it in place. Inside a `Disk` or an `Ellipsoid`, a `gNFW` contributes its 3D density instead, and none of these settings is used.
+The numerical settings `rz` (grid of dimensionless radii: its first and last values and its size), `interpolate` (whether to use that grid) and `emulator` (`True`, a checkpoint path, or `None`/`False`) can also be changed after construction, which recompiles the profile; `rz` is stored read-only, so assign a new grid rather than editing it in place. Inside a `Disk` or an `Ellipsoid`, a `gNFW` contributes its 3D density instead, and none of these settings is used.
 
 
 #### Power
