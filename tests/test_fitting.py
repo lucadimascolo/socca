@@ -1849,3 +1849,50 @@ class TestRepr:
         assert "nautilus, 400 samples, ESS 200, log Z = -1.23" in text
         p50, upper, _ = fit._intervals()[0]
         assert f"{p50:.4E} +{upper:.2E}/-" in text
+
+
+class TestCorner:
+    """corner(show=False) and corner_compare."""
+
+    @staticmethod
+    def _fit(simple_hdu, shift=0.0, seed=0):
+        fit = _gaussian_fitter(simple_hdu)
+        rng = np.random.default_rng(seed)
+        centre = np.array([simple_hdu.header["CRVAL1"], 0.0]) + shift
+        fit.method = "nautilus"
+        fit.samples = rng.normal(centre, 1e-4, (500, 2))
+        fit.weights = np.ones(500) / 500
+        return fit
+
+    def test_show_false_returns_figure(self, simple_hdu, tmp_path):
+        """With show=False the figure is returned open, and saved if named."""
+        import matplotlib.pyplot as plt
+
+        fit = self._fit(simple_hdu)
+        fig = fit.plot.corner(name=str(tmp_path / "c"), fmt="png", show=False)
+        assert plt.fignum_exists(fig.number)
+        assert (tmp_path / "c.png").exists()
+        plt.close(fig)
+
+    def test_compare(self, simple_hdu):
+        """The fits share one figure, with axes covering both."""
+        import matplotlib.pyplot as plt
+        from socca.plotting import corner_compare
+
+        fits = [self._fit(simple_hdu), self._fit(simple_hdu, 1e-3, 1)]
+        fig = corner_compare(fits, labels=["a", "b"], show=False)
+        assert len(fig.axes) == 4
+        low, high = fig.axes[0].get_xlim()
+        assert low <= fits[0].samples[:, 0].min()
+        assert high >= fits[1].samples[:, 0].max()
+        assert [t.get_text() for t in fig.legends[0].get_texts()] == ["a", "b"]
+        plt.close(fig)
+
+    def test_compare_other_parameters(self, simple_hdu):
+        """Fits of different parameters are refused."""
+        from socca.plotting import corner_compare
+
+        other = self._fit(simple_hdu)
+        other.labels = other.labels[::-1]
+        with pytest.raises(ValueError, match="same free parameters"):
+            corner_compare([self._fit(simple_hdu), other], show=False)

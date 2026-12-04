@@ -3,6 +3,7 @@
 import matplotlib.pyplot as plt
 import matplotlib.colorbar
 import matplotlib
+from matplotlib.lines import Line2D
 
 import numpy as np
 import os
@@ -120,6 +121,125 @@ def _component_indices(fit, positions):
     )
 
 
+def _recentered(fit):
+    """Return the samples, periodic parameters around their circular mean."""
+    # a posterior straddling the wrap boundary looks like two clusters to
+    # the quantiles of the axis limits and of corner.corner otherwise
+    samples = np.array(fit.samples, dtype=float)
+    circ_means = {}
+    for pi, circ in enumerate(fit._circular()):
+        if circ is not None:
+            recentered, mean = circular_recenter(
+                samples[:, pi], fit.weights, *circ
+            )
+            samples[:, pi] = recentered + mean
+            circ_means[pi] = mean
+    return samples, circ_means
+
+
+def _edges(samples, weights, sigma):
+    """Axis limits: sigma times the 16-84% distances around the median."""
+    edges = []
+    for s in samples.T:
+        q = corner.quantile(s, [0.16, 0.50, 0.84], weights=weights)
+        edges.append(
+            [
+                np.maximum(s.min(), q[1] - sigma * (q[1] - q[0])),
+                np.minimum(s.max(), q[1] + sigma * (q[2] - q[1])),
+            ]
+        )
+    return np.array(edges)
+
+
+def _finish(fig, name, fmt, show):
+    """Save the figure if named; return it open, or show and close it."""
+    if name is not None:
+        root, ext = os.path.splitext(name)
+        if ext.lower() == f".{fmt.lower()}":
+            name = root
+        fig.savefig(f"{name}.{fmt}", format=fmt, dpi=300)
+    if not show:
+        return fig
+    if name is None:
+        plt.show()
+    plt.close(fig)
+
+
+def corner_compare(
+    fits,
+    labels=None,
+    colors=None,
+    name=None,
+    component=None,
+    fmt="pdf",
+    sigma=10.00,
+    bins=40,
+    show=True,
+    **kwargs,
+):
+    """
+    Overlay the corner plots of several fits of the same parameters.
+
+    Parameters
+    ----------
+    fits : list of fitter
+        Fits with posterior samples and the same free parameters, in the
+        same order (e.g. one model fitted to different data).
+    labels : list of str, optional
+        Names of the fits in the legend. Default is "fit 0", "fit 1", ...
+    colors : list, optional
+        Colors of the fits. Default is the matplotlib cycle, "C0", "C1", ...
+    name, component, fmt, bins, show
+        As for `Plotter.corner`.
+    sigma : float, optional
+        As for `Plotter.corner`; the axis limits cover those of every fit.
+    **kwargs : dict, optional
+        Passed to every `Plotter.corner` call.
+
+    Returns
+    -------
+    matplotlib.figure.Figure or None
+        The figure, if `show` is False.
+
+    Raises
+    ------
+    ValueError
+        If the fits do not have the same free parameters, in the same order.
+    """
+    if any(fit.labels != fits[0].labels for fit in fits):
+        raise ValueError(
+            "The fits must have the same free parameters, in the same order."
+        )
+    labels = labels or [f"fit {i}" for i in range(len(fits))]
+    colors = colors or [f"C{i}" for i in range(len(fits))]
+
+    edges = None
+    if sigma is not None:
+        each = [_edges(_recentered(f)[0], f.weights, sigma) for f in fits]
+        edges = np.stack(
+            [
+                np.min([e[:, 0] for e in each], axis=0),
+                np.max([e[:, 1] for e in each], axis=0),
+            ],
+            axis=1,
+        )
+
+    fig = kwargs.pop("fig", None)
+    for fit, color in zip(fits, colors):
+        fig = fit.plot.corner(
+            component=component,
+            edges=edges,
+            bins=bins,
+            show=False,
+            fig=fig,
+            color=color,
+            **kwargs,
+        )
+    handles = [Line2D([], [], color=c, lw=2.00) for c in colors]
+    fig.legend(handles, labels, loc="upper right", frameon=False)
+    return _finish(fig, name, fmt, show)
+
+
 class Plotter:
     """
     Visualization interface for model fitting results.
@@ -151,6 +271,7 @@ class Plotter:
         edges=None,
         quantiles=[0.16, 0.50, 0.84],
         bins=40,
+        show=True,
         **kwargs,
     ):
         """
@@ -186,9 +307,18 @@ class Plotter:
             (median and 1-sigma intervals).
         bins : int, optional
             Number of bins for histograms. Default is 40.
+        show : bool, optional
+            If False, return the figure, open, instead of showing (or,
+            with `name`, after saving) and closing it. Default is True.
         **kwargs : dict, optional
-            Additional keyword arguments passed to corner.corner().
+            Additional keyword arguments passed to corner.corner()
+            (e.g. ``fig`` to draw on an existing figure, ``color``).
             See corner package documentation for available options.
+
+        Returns
+        -------
+        matplotlib.figure.Figure or None
+            The figure, if `show` is False.
 
         Raises
         ------
@@ -215,42 +345,10 @@ class Plotter:
         positions = mod._comp_filter(component)
         component = [mod._prefix[ci] for ci in positions]
 
-        # Periodic parameters (e.g. a position angle symmetric under
-        # theta -> theta + pi) are recentered on their circular mean here,
-        # once, up front -- a posterior straddling the wrap boundary looks
-        # like two disjoint clusters to naive statistics otherwise, both
-        # for the axis-limit quantiles below and for corner.corner()'s own
-        # internal quantile/title computation, which has no per-parameter
-        # override to patch around instead. Shifting back by +mean keeps
-        # the plotted values themselves genuine (locally unwrapped)
-        # parameter values -- e.g. a small negative angle rather than one
-        # near the period -- instead of an offset-from-mean that would
-        # need a "(rel. to circ. mean)" caveat on the axis label.
-        samples = np.array(self.fit.samples, dtype=float)
+        samples, circ_means = _recentered(self.fit)
         circular = self.fit._circular()
-        circ_means = {}
-        for pi, circ in enumerate(circular):
-            if circ is not None:
-                recentered, mean = circular_recenter(
-                    samples[:, pi], self.fit.weights, *circ
-                )
-                samples[:, pi] = recentered + mean
-                circ_means[pi] = mean
-
-        if edges is None:
-            if sigma is None:
-                edges = None
-            else:
-                edges = []
-                for s in samples.T:
-                    q = corner.quantile(
-                        s, [0.16, 0.50, 0.84], weights=self.fit.weights
-                    )
-                    qmin = np.maximum(s.min(), q[1] - sigma * (q[1] - q[0]))
-                    qmax = np.minimum(s.max(), q[1] + sigma * (q[2] - q[1]))
-                    edges.append([qmin, qmax])
-                    del q, qmin, qmax
-                edges = np.array(edges)
+        if edges is None and sigma is not None:
+            edges = _edges(samples, self.fit.weights, sigma)
 
         labels = []
         for li, label in enumerate(self.fit.labels):
@@ -281,7 +379,7 @@ class Plotter:
                         + mean
                     )
 
-        corner.corner(
+        fig = corner.corner(
             data=samples[:, indices],
             weights=self.fit.weights,
             labels=labels[indices],
@@ -291,15 +389,7 @@ class Plotter:
             bins=bins,
             **kwargs,
         )
-
-        if name is None:
-            plt.show()
-        else:
-            root, ext = os.path.splitext(name)
-            if ext.lower() == f".{fmt.lower()}":
-                name = root
-            plt.savefig(f"{name}.{fmt}", format=fmt, dpi=300)
-        plt.close()
+        return _finish(fig, name, fmt, show)
 
     # Comparison plot: data, model, residuals
     # --------------------------------------------------------
