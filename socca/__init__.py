@@ -10,6 +10,7 @@ os.environ["XLA_FLAGS"] = (
     "--xla_cpu_multi_thread_eigen=false " + os.environ.get("XLA_FLAGS", "")
 ).strip()
 
+from . import hardware  # noqa: F401 (before jax starts)
 import jax
 
 jax.config.update("jax_enable_x64", True)

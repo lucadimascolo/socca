@@ -51,6 +51,14 @@ class TestMultiPool:
         assert pool.size == 2
         pool.close()
 
+    def test_refuses_gpu(self, monkeypatch):
+        """With jax on a GPU, workers would all open it: refuse."""
+        import jax
+
+        monkeypatch.setattr(jax, "default_backend", lambda: "gpu")
+        with pytest.raises(ValueError, match="JAX_PLATFORMS=cpu"):
+            MultiPool(2, self._square)
+
     def test_map_returns_correct_values(self):
         """Test that map evaluates the function correctly."""
         pool = MultiPool(2, self._square)
@@ -145,7 +153,7 @@ class TestPoolInit:
         original = mp_mod._POOL_FUNC, mp_mod._POOL_TRANSFORM
         try:
             func = lambda x: float(x) + 1.0  # noqa: E731
-            _pool_init(dill.dumps(func), dill.dumps(None))
+            _pool_init(dill.dumps(func), dill.dumps(None), None, None, None)
             assert mp_mod._POOL_FUNC(4.0) == 5.0
             assert mp_mod._POOL_TRANSFORM is None
         finally:

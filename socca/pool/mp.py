@@ -5,7 +5,10 @@ import os
 import dill
 import numpy as np
 from loky import ProcessPoolExecutor
+from loky.backend import get_context
 import loky.process_executor as _loky_pe
+
+from ..hardware import cpu_order, pin
 
 # Raise loky's memory-leak threshold to 1 GB.  JAX JIT compilation
 # legitimately allocates large buffers in each worker; the default
@@ -16,8 +19,18 @@ _POOL_FUNC = None
 _POOL_TRANSFORM = None
 
 
-def _pool_init(func_bytes, transform_bytes):
+def _pool_init(func_bytes, transform_bytes, cpu_sets, owners, lock):
     """Initialize worker with deserialized likelihood and prior transform."""
+    if cpu_sets is not None:
+        # loky joins a recycled worker before starting its replacement
+        with lock:
+            i = next(
+                i
+                for i, pid in enumerate(owners)
+                if not os.path.exists(f"/proc/{pid}")
+            )
+            owners[i] = os.getpid()
+        pin(cpu_sets[i])
     os.environ["JAX_ENABLE_X64"] = "True"
     import jax
 
@@ -73,6 +86,9 @@ class MultiPool:
     (e.g. nautilus neural network training) are serialized with
     cloudpickle transparently by loky.
 
+    On Linux each worker is pinned to one CPU: the physical cores first
+    (P-cores on hybrids), then the other CPUs, then again from the first.
+
     Parameters
     ----------
     processes : int
@@ -87,12 +103,35 @@ class MultiPool:
     _open = []
 
     def __init__(self, processes, likelihood, transform=None):
+        import jax
+
+        backend = jax.default_backend()
+        if backend != "cpu":
+            raise ValueError(
+                f"ncores={processes} with jax on the {backend.upper()}: "
+                "every worker would open it, for no gain. Use ncores=1, or "
+                "run jax on the CPU (set JAX_PLATFORMS=cpu before starting "
+                "Python)."
+            )
         self._likelihood, self._transform = likelihood, transform
         self._n_processes = processes
+        cpu_sets = owners = lock = self._manager = None
+        if hasattr(os, "sched_setaffinity"):
+            cpus = cpu_order()
+            cpu_sets = [{cpus[i % len(cpus)]} for i in range(processes)]
+            self._manager = get_context("loky").Manager()
+            owners = self._manager.list([0] * processes)
+            lock = self._manager.Lock()
         self._executor = ProcessPoolExecutor(
             max_workers=processes,
             initializer=_pool_init,
-            initargs=(dill.dumps(likelihood), dill.dumps(transform)),
+            initargs=(
+                dill.dumps(likelihood),
+                dill.dumps(transform),
+                cpu_sets,
+                owners,
+                lock,
+            ),
             timeout=None,
             env={"SOCCA_MPI": "0"},
         )
@@ -123,6 +162,8 @@ class MultiPool:
         if self in MultiPool._open:
             MultiPool._open.remove(self)
             self._executor.shutdown(wait=not kill, kill_workers=kill)
+            if self._manager is not None:
+                self._manager.shutdown()
 
 
 def close_pools(start):
