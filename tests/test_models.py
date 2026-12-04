@@ -613,7 +613,7 @@ class TestRAWrap:
                 xc=ra, yc=dec, theta=0.2, e=0.2, re=3.0 / 3600, Ie=1.0, ns=1.0
             )
         if kind == "background":
-            return models.Background(xc=ra, yc=dec, a0=0.1, a1x=0.01, a1y=0.02)
+            return models.Background(a0=0.1, a1x=0.01, a1y=0.02)
         if kind == "bridge":
             return models.SimpleBridge(
                 xc=ra, yc=dec, rs=5.0 / 3600, Is=1.0, theta=0.2
@@ -2286,6 +2286,13 @@ class TestUnitsAndChecks:
             setattr(radial, key, value)
         vertical = models.disk.vertical.HyperSecantHeight(zs=1e-3, inc=0.5)
         return models.Disk(radial=radial, vertical=vertical)
+
+    def test_unknown_option_refused(self):
+        """A keyword that is no option of the component raises."""
+        with pytest.raises(TypeError, match=r"Sersic has no options \['Re'\]"):
+            models.Sersic(Re=0.001)
+        with pytest.raises(TypeError, match="Background has no options"):
+            models.Background(xc=180.0)
 
     def test_quantity_refused(self):
         """A value with astropy units raises, at construction or later."""

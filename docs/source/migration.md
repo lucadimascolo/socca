@@ -63,3 +63,4 @@ The sub-profiles are now evaluated on absolute distances from the bridge axes, s
 - A profile belongs to one component: wrapping it twice, wrapping a profile that is already in a model, or adding a wrapped profile to a model raises an error. Use `copy.copy` of the profile instead (a deep copy keeps the component id).
 - A fitter raises an error if its model changed after the fitter was created: create a new fitter instead.
 - Parameter values and prior bounds given as astropy Quantities raise an error: give numbers in the parameter's declared unit (see `set_units`).
+- A keyword that is not an option of a component (e.g. a misspelt one) raises an error when the component is created, instead of being ignored.

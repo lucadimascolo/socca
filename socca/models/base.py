@@ -410,7 +410,18 @@ def _subkeymap(prof, prefix, namespace):
     return {key: f"{namespace}.{key[n:]}" for key in _subkeys(prof, prefix)}
 
 
-class Component:
+class _Options(type):
+    """Refuse keywords that a component's constructor did not take up."""
+
+    def __call__(cls, *args, **kwargs):
+        obj = super().__call__(*args, **kwargs)
+        unknown = [k for k in kwargs if not hasattr(obj, k)]
+        if unknown:
+            raise TypeError(f"{cls.__name__} has no options {unknown}.")
+        return obj
+
+
+class Component(metaclass=_Options):
     """
     Base class for all model components.
 
