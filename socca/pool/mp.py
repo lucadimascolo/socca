@@ -94,6 +94,7 @@ class MultiPool:
             initializer=_pool_init,
             initargs=(dill.dumps(likelihood), dill.dumps(transform)),
             timeout=None,
+            env={"SOCCA_MPI": "0"},
         )
         MultiPool._open.append(self)
 

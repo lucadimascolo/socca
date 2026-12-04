@@ -44,7 +44,7 @@ For distributed computing across multiple nodes (e.g., on HPC clusters), **``soc
 mpirun -np 8 python my_fit_script.py
 ```
 
-No changes to the Python script are required. **``socca``** detects the MPI environment by checking for standard environment variables set by common MPI launchers (Open MPI, MPICH, Intel MPI, SLURM). When multiple MPI ranks are detected, an `MPIPool` is created automatically and the likelihood evaluation is distributed across all ranks.
+No changes to the Python script are required. **``socca``** detects the MPI environment by checking for standard environment variables set by common MPI launchers (Open MPI, MPICH, Intel MPI, PMIx, SLURM); without them, `mpi4py` is not imported and MPI is never initialised. Set `SOCCA_MPI=1` to force MPI on under another launcher, or `SOCCA_MPI=0` to turn it off. When multiple MPI ranks are detected, an `MPIPool` is created automatically and the likelihood evaluation is distributed across all ranks.
 
 The rank-0 process (master) drives the sampler, while worker ranks enter a loop that receives batches of likelihood evaluations. After sampling completes, the results (`samples`, `weights`, `logw`, `logz`, `logz_prior`) are broadcast to all ranks.
 

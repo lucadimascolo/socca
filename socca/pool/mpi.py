@@ -8,41 +8,28 @@ import os
 import sys
 import traceback
 
+from ..hardware import LAUNCHED
+
 KWCAST = ["samples", "weights", "logw", "logz", "logz_prior"]
 
 
-# Environment variables set by common MPI launchers
+# Initialize MPI, only under a launcher: importing mpi4py initialises MPI
 # --------------------------------------------------------
-_MPI_ENV_VARS = [
-    "OMPI_COMM_WORLD_SIZE",  # Open MPI
-    "PMI_SIZE",  # MPICH / Intel MPI
-    "MPI_LOCALNRANKS",  # MS-MPI
-    "SLURM_MPI_TYPE",  # SLURM + MPI
-]
-
-
-# Initialize MPI
-# --------------------------------------------------------
-try:
-    from mpi4py import MPI
+MPI_COMM, MPI_RANK, MPI_SIZE = None, 0, 1
+if LAUNCHED:
+    try:
+        from mpi4py import MPI
+    except ImportError as err:
+        raise ImportError(
+            "The process was launched with mpirun/mpiexec, but mpi4py is "
+            "not installed: pip install mpi4py (or socca[mpi])."
+        ) from err
 
     MPI.pickle.__init__(dill.dumps, dill.loads)
 
     MPI_COMM = MPI.COMM_WORLD
     MPI_RANK = MPI_COMM.Get_rank()
     MPI_SIZE = MPI_COMM.Get_size()
-
-except ImportError:
-    if any(var in os.environ for var in _MPI_ENV_VARS):
-        raise ImportError(
-            "mpi4py is not installed, but the process was "
-            "launched with mpirun/mpiexec. "
-            "To enable MPI support, install mpi4py (pip install mpi4py) "
-            "or re-install socca with MPI support (pip install socca[mpi])."
-        )
-    MPI_COMM = None
-    MPI_RANK = 0
-    MPI_SIZE = 1
 
 
 # MPI-aware stdout wrapper
@@ -156,7 +143,7 @@ class MPIPool:
 
     def __init__(self, comm=None):
         if comm is None:
-            comm = MPI.COMM_WORLD
+            comm = MPI_COMM
 
         self.comm = comm
         self.rank = comm.Get_rank()

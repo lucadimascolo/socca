@@ -587,6 +587,30 @@ else:
 """
 
 
+def test_serial_import_leaves_mpi_alone():
+    """Without a launcher, importing socca does not initialise MPI."""
+    from socca.hardware import _MPI_ENV_VARS
+
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if k not in _MPI_ENV_VARS and k != "SOCCA_MPI"
+    }
+    env["PYTHONPATH"] = os.path.dirname(os.path.dirname(socca.__file__))
+    out = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys, socca; print('mpi4py' in sys.modules)",
+        ],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=True,
+    ).stdout
+    assert out.split()[-1] == "False"
+
+
 @pytest.mark.skipif(
     importlib.util.find_spec("mpi4py") is None,
     reason="mpi4py is not installed",
