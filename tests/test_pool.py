@@ -386,10 +386,15 @@ class TestParallelSamplingIntegration:
         psutil = pytest.importorskip("psutil")
 
         def fail(theta):
+            import multiprocessing
+
+            # finite in the main process, which checks the likelihood first
+            if multiprocessing.parent_process() is None:
+                return 0.0
             raise ZeroDivisionError("likelihood failed")
 
         multi_param_fitter._log_likelihood = fail
-        with pytest.raises(Exception):
+        with pytest.raises(Exception, match="likelihood failed"):
             multi_param_fitter.run(
                 method="nautilus", n_live=50, n_like_max=200, ncores=2
             )
