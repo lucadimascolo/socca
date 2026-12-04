@@ -409,6 +409,7 @@ class fitter:
             "sampler",
             "sampler_prior",
             "results",
+            "optima",
             "tau",
             "tau_history",
         ]:

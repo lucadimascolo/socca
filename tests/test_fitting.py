@@ -1337,6 +1337,24 @@ class TestKeywords:
             _gaussian_fitter(simple_hdu).run(method="optimizer", bogus=1)
         assert w[0].filename == __file__
 
+    def test_optimizer_starts(self, simple_hdu):
+        """The best of nstarts starts is kept, the same for the same seed."""
+        fit = _gaussian_fitter(simple_hdu)
+        fit.run(method="optimizer", pinits="random", nstarts=3, seed=4)
+        first = [r.x for r in fit.optima]
+        assert len(first) == 3
+        assert fit.results.fun == min(r.fun for r in fit.optima)
+        fit.run(method="optimizer", pinits="random", nstarts=3, seed=4)
+        np.testing.assert_array_equal([r.x for r in fit.optima], first)
+
+    @pytest.mark.parametrize("nstarts", [0, 1.5])
+    def test_optimizer_bad_nstarts(self, simple_hdu, nstarts):
+        """Nstarts must be a positive integer."""
+        with pytest.raises(ValueError, match="nstarts"):
+            _gaussian_fitter(simple_hdu).run(
+                method="optimizer", nstarts=nstarts
+            )
+
     def test_optimizer_debug_nans_is_scoped(self, simple_hdu):
         """debug_nans=True applies to the optimisation only."""
         fit = _gaussian_fitter(simple_hdu)

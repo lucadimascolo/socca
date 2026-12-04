@@ -337,15 +337,24 @@ class TestSamplerPoolValidation:
         assert get_pool({"ncores": ncores}) == (None, None)
         assert get_pool({"pool": 3}) == (None, 3)
 
-    def test_optimizer_rejects_pool(self, simple_fitter):
-        """Optimizer should reject pool argument."""
-        with pytest.raises(ValueError, match="does not support"):
-            simple_fitter._run_optimizer(pinits="median", pool=2)
+    def test_optimizer_starts_in_parallel(self, simple_fitter):
+        """The starts on ncores processes match the serial ones."""
+        kwargs = dict(method="optimizer", nstarts=3, seed=1)
+        simple_fitter.run(**kwargs)
+        serial = [r.x for r in simple_fitter.optima]
+        simple_fitter.run(ncores=2, **kwargs)
+        assert len(simple_fitter.optima) == 3
+        for r, x in zip(simple_fitter.optima, serial):
+            np.testing.assert_allclose(r.x, x, rtol=1e-8)
 
-    def test_optimizer_rejects_ncores(self, simple_fitter):
-        """Optimizer should reject ncores argument."""
-        with pytest.raises(ValueError, match="does not support"):
-            simple_fitter._run_optimizer(pinits="median", ncores=2)
+    def test_optimizer_user_pool(self, simple_fitter):
+        """The starts run on a pool of the user, which stays open."""
+        from multiprocessing.pool import ThreadPool
+
+        with ThreadPool(2) as pool:
+            simple_fitter.run(method="optimizer", nstarts=2, pool=pool)
+            assert pool.map(abs, [-1]) == [1]
+        assert len(simple_fitter.optima) == 2
 
 
 # ========================================================
@@ -570,11 +579,16 @@ if mode in ERRORS and MPI_RANK == 0:
     nautilus.send_results = fail
 kwargs = dict(emcee=dict(nsteps=10, nwalkers=4, progress=False),
               nautilus=dict(nlive=20, n_like_max=200, verbose=False),
-              dynesty=dict(nlive=20, maxiter=50))[method]
+              dynesty=dict(nlive=20, maxiter=50),
+              optimizer=dict(nstarts=3, seed=1))[method]
 try:
     fit.run(method=method, checkpoint=checkpoint,
             resume=mode == "changed", **kwargs)
-    print(f"RESULT {MPI_RANK} {len(fit.samples)}", flush=True)
+    if method == "optimizer":
+        out = f"{len(fit.optima)}:{fit.results.fun:.10e}"
+    else:
+        out = len(fit.samples)
+    print(f"RESULT {MPI_RANK} {out}", flush=True)
 except Exception as error:
     name = type(error).__name__
     if mode in ERRORS:
@@ -697,6 +711,14 @@ class TestMPIRun:
         )
         assert results.keys() == {0, 1}
         assert results[0].isdigit() and results[0] == results[1]
+
+    def test_optimizer(self, tmp_path):
+        """The optimizer starts are spread over the ranks."""
+        results = dict(
+            self._mpiexec(tmp_path, "optimizer", str(tmp_path / "o"), "fresh")
+        )
+        assert results.keys() == {0, 1}
+        assert results[0].startswith("3:") and results[0] == results[1]
 
     def test_late_worker(self, tmp_path):
         """A worker that starts after the master created the checkpoint."""

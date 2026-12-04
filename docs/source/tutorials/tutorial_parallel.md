@@ -108,4 +108,4 @@ When running under MPI, several post-processing methods are restricted to rank 0
 | `'dynesty'` | `ncores` / `pool` | automatic | MPI supported, but might not be efficient |
 | `'pocomc'` | `ncores` / `pool` | automatic | MPI supported, but might not be efficient; also supports `vectorize=True` (incompatible with pool/MPI) |
 | `'numpyro'` | `ncores` (chains) | not supported | `ncores` sets number of chains |
-| `'optimizer'` | not supported | not supported | Single-process only |
+| `'optimizer'` | `ncores` / `pool` | automatic | Runs the `nstarts` starts in parallel |

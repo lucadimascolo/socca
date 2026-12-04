@@ -139,9 +139,15 @@ The key argument for this method is `pinits`, which controls the starting point 
 | `'random'` | Start from a random point in the unit prior hypercube |
 | array-like | A custom array of initial values with one value per free parameter |
 
+A likelihood with several local maxima calls for more than one start. With `nstarts`, the optimizer runs from `pinits` and from `nstarts - 1` random points of the unit hypercube, drawn with `seed` (which also sets `pinits='random'`), and keeps the best optimum. The starts run in parallel with `ncores` or `pool`, or across the ranks under MPI:
+
+```python
+>>> fit.run(method='optimizer', nstarts=8, seed=1, ncores=4)
+```
+
 As for the other sampling methods, additional keyword arguments accepted by `scipy.optimize.minimize` (such as `tol`, `options`, etc.) can be passed directly to the `run()` method and will be forwarded to the optimizer.
 
-The optimization results are stored in `fit.results`, which is a `scipy.optimize.OptimizeResult` object providing access to the optimal parameters (`fit.results.x`), the final log-likelihood value (`-fit.results.fun`), and convergence information (`fit.results.success`, `fit.results.message`).
+The optimization results are stored in `fit.results`, which is a `scipy.optimize.OptimizeResult` object providing access to the optimal parameters (`fit.results.x`), the final log-likelihood value (`-fit.results.fun`), and convergence information (`fit.results.success`, `fit.results.message`). The results of every start are in `fit.optima`, in order.
 
 ## Accessing and saving the best-fit model
 
