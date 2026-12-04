@@ -207,7 +207,7 @@ class fitter:
 
         Evaluates the noise model's log-probability density function on
         the masked pixels. Returns negative infinity if any masked pixel
-        has a negative model value.
+        has a negative model value, or if the result is NaN.
 
         Parameters
         ----------
@@ -238,7 +238,7 @@ class fitter:
         pdf = self._noise_pure(
             *[local_vars[key] for key in self.pdfkwarg], **args
         )
-        return jp.where(jp.any(neg == 1), -jp.inf, pdf)
+        return jp.where(jp.any(neg == 1) | jp.isnan(pdf), -jp.inf, pdf)
 
     #   Prior probability distribution
     #   --------------------------------------------------------
@@ -401,6 +401,18 @@ class fitter:
         if self.method not in sampler_methods:
             raise ValueError(f"Unknown sampling method: {self.method}")
 
+        for key in [
+            "samples",
+            "weights",
+            "logw",
+            "logz",
+            "sampler",
+            "sampler_prior",
+            "results",
+            "tau",
+            "tau_history",
+        ]:
+            self.__dict__.pop(key, None)
         self.logz_prior = None
 
         found = False
@@ -474,6 +486,33 @@ class fitter:
                 ]
                 if auto_periodic:
                     kwargs["periodic"] = auto_periodic
+
+            # on the master, as workers wait for its verdict, or its error
+            finite = None
+            if MPI_RANK == 0:
+                draws = np.random.default_rng(0).uniform(
+                    size=(64, len(self.labels))
+                )
+                try:
+                    finite = any(
+                        np.isfinite(
+                            self._log_likelihood(self._prior_transform(u))
+                        )
+                        for u in draws
+                    )
+                except Exception as error:
+                    if MPI_SIZE > 1:
+                        MPI_COMM.bcast(repr(error), root=0)
+                    raise
+            if MPI_SIZE > 1:
+                finite = MPI_COMM.bcast(finite, root=0)
+            if isinstance(finite, str):
+                raise RuntimeError(f"The MPI master process failed: {finite}")
+            if not finite:
+                raise ValueError(
+                    "The log-likelihood is not finite at any of 64 draws "
+                    "from the prior: check the model, data and priors."
+                )
 
             opened = len(MultiPool._open)
             try:

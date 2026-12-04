@@ -1757,3 +1757,31 @@ class TestLikelihoodWithPSF:
         assert np.isclose(
             jitted, fit._log_likelihood(jp.asarray(pp)), rtol=1e-12
         )
+
+
+class TestRunState:
+    """What a run checks and clears before it starts."""
+
+    def test_earlier_results_cleared(self, simple_hdu):
+        """A run drops the samples and samplers of an earlier one."""
+        fit = _gaussian_fitter(simple_hdu)
+        fit.run(method="nautilus", n_live=100, n_like_max=500, verbose=False)
+        assert hasattr(fit, "samples") and fit.sampler is not None
+        fit.run(method="optimizer")
+        assert not hasattr(fit, "samples")
+        assert not hasattr(fit, "sampler")
+        assert fit.logz_prior is None
+
+    def test_nan_likelihood_is_minus_inf(self, simple_hdu):
+        """A NaN log-likelihood reads as -inf."""
+        fit = _gaussian_fitter(simple_hdu)
+        fit._noise_pure = lambda *args, **kwargs: jp.nan
+        theta = fit._prior_transform(np.full(len(fit.labels), 0.5))
+        assert fit._log_likelihood(theta) == -np.inf
+
+    def test_never_finite_likelihood_raises(self, simple_hdu):
+        """A run refuses a likelihood that is not finite anywhere."""
+        fit = _gaussian_fitter(simple_hdu)
+        fit._log_likelihood = lambda theta: jp.nan
+        with pytest.raises(ValueError, match="not finite at any of 64"):
+            fit.run(method="nautilus", verbose=False)
