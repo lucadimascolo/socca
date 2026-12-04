@@ -11,6 +11,7 @@ import warnings
 
 import jax
 import numpy as np
+import astropy.units as au
 import numpyro.distributions
 
 from . import config
@@ -625,6 +626,11 @@ class Component:
                 f"{name} cannot be set to {type(value).__name__} "
                 f"{value!r}: tie it with socca.priors.function(func, "
                 "(component, 'name'), ...) instead."
+            )
+        if isinstance(value, au.Quantity):
+            raise TypeError(
+                f"{name} cannot be an astropy Quantity ({value}): give a "
+                "number in its declared unit (see set_units)."
             )
         if not name.startswith("_") and _isnan(value):
             raise ValueError(f"{name} cannot be NaN.")

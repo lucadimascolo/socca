@@ -586,3 +586,21 @@ class TestPowerLawGradient:
         h = 1e-5
         fd = (logp(alpha + h) - logp(alpha - h)) / (2 * h)
         np.testing.assert_allclose(jax.grad(logp)(alpha), fd, rtol=1e-7)
+
+
+@pytest.mark.parametrize(
+    "make",
+    [
+        lambda q: priors.uniform(q, 2 * q),
+        lambda q: priors.loguniform(q, 2 * q),
+        lambda q: priors.normal(q, 1.0),
+        lambda q: priors.splitnormal(0.0, q, 1.0),
+        lambda q: priors.powerlaw(-2.0, q, 2 * q),
+    ],
+)
+def test_quantity_refused(make):
+    """Prior parameters with astropy units raise."""
+    import astropy.units as u
+
+    with pytest.raises(TypeError, match="cannot be an astropy Quantity"):
+        make(1.0 * u.arcsec)

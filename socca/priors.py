@@ -7,7 +7,18 @@ import jax
 import jax.numpy as jp
 import numpy as np
 
+import astropy.units as au
 import numpyro.distributions
+
+
+def _unitless(**values):
+    """Refuse astropy Quantities as prior parameters."""
+    for key, value in values.items():
+        if isinstance(value, au.Quantity):
+            raise TypeError(
+                f"{key} cannot be an astropy Quantity ({value}): give a "
+                "number in the parameter's declared unit (see set_units)."
+            )
 
 
 # Uniform
@@ -36,6 +47,7 @@ def uniform(low, high):
     ValueError
         If a limit is not finite, or low >= high.
     """
+    _unitless(low=low, high=high)
     if not (np.isfinite(low) and np.isfinite(high)):
         raise ValueError(
             f"The limits must be finite, not low={low} high={high}."
@@ -84,6 +96,7 @@ def loguniform(low, high):
     ValueError
         If low >= high.
     """
+    _unitless(low=low, high=high)
     if low >= high:
         message = "The lower limit must be smaller than the upper limit."
         message = message + f"\nInput values > low={low} high={high}"
@@ -113,6 +126,7 @@ def normal(loc, scale):
     numpyro.distributions.Normal
         Normal distribution object.
     """
+    _unitless(loc=loc, scale=scale)
     return numpyro.distributions.Normal(loc, scale)
 
 
@@ -266,6 +280,7 @@ def splitnormal(loc, losig, hisig):
     The distribution is constructed by applying an affine transformation
     to shift the base SplitNormal (centered at 0) to the desired location.
     """
+    _unitless(loc=loc, losig=losig, hisig=hisig)
     return numpyro.distributions.TransformedDistribution(
         base_distribution=SplitNormal(losig, hisig),
         transforms=[
@@ -510,6 +525,7 @@ def powerlaw(alpha, low, high):
         If alpha is not finite, or the bounds do not satisfy
         0 < low < high < inf.
     """
+    _unitless(alpha=alpha, low=low, high=high)
     if not np.all(np.isfinite(alpha)):
         raise ValueError("The power-law index must be finite.")
     low_, high_ = np.asarray(low, float), np.asarray(high, float)

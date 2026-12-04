@@ -2287,6 +2287,16 @@ class TestUnitsAndChecks:
         vertical = models.disk.vertical.HyperSecantHeight(zs=1e-3, inc=0.5)
         return models.Disk(radial=radial, vertical=vertical)
 
+    def test_quantity_refused(self):
+        """A value with astropy units raises, at construction or later."""
+        import astropy.units as u
+
+        with pytest.raises(TypeError, match="rc cannot be an astropy"):
+            models.Beta(rc=3 * u.arcsec)
+        beta = models.Beta()
+        with pytest.raises(TypeError, match="xc cannot be an astropy"):
+            beta.xc = 180.0 * u.deg
+
     @pytest.mark.parametrize("name", ["xc", "rc", "Ic", "e", "theta"])
     def test_nan_refused(self, name):
         """A NaN value raises, on parameters with or without range checks."""
