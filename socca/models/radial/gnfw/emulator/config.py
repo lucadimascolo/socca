@@ -22,10 +22,10 @@ class ProfileConfig(Config):
     """Parameter ranges for the gNFW emulator training domain."""
 
     alpha: list = field(default_factory=lambda: [0.05, 10.00])
-    beta: list = field(default_factory=lambda: [3.00, 10.00])
-    gamma: list = field(default_factory=lambda: [-5.00, 1.00])
-    x: list = field(default_factory=lambda: [1.00e-08, 1.00e02])
-    random_type: str = "uniform"
+    beta: list = field(default_factory=lambda: [2.00, 10.00])
+    gamma: list = field(default_factory=lambda: [-5.00, 0.999])
+    # as gNFW's default rz
+    x: list = field(default_factory=lambda: [1.00e-07, 1.00e02])
 
 
 @dataclass

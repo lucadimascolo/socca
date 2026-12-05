@@ -803,6 +803,40 @@ class TestgNFW:
         with pytest.raises(ValueError, match="read-only"):
             gnfw.rz[-1] = 1.0  # in place, it would not recompile
 
+    @pytest.mark.parametrize(
+        "slopes", [(1.05, 5.49, 0.31), (1.51, 3.5, 0.0), (0.8, 4.0, 0.7)]
+    )
+    def test_emulator_matches_quadrature(self, slopes):
+        """The bundled emulator is within 1e-3 of Ic of the quadrature."""
+        alpha, beta, gamma = slopes
+        r = np.geomspace(1e-5, 1.0, 300)
+        args = (r, 1.0, 0.01, alpha, beta, gamma)
+        emu = models.gNFW(emulator=True).profile(*args)
+        quad = models.gNFW().profile(*args)
+        assert np.max(np.abs(emu - quad)) < 1e-3
+
+    def test_emulator_without_flax(self, monkeypatch):
+        """The bundled weights load without flax; a checkpoint needs it."""
+        import sys
+
+        monkeypatch.setitem(sys.modules, "flax", None)
+        assert models.gNFW(emulator=True)._emulator_model is not None
+        with pytest.raises(ImportError, match="flax"):
+            models.gNFW(emulator="model.dill")
+
+    def test_emulator_domain(self):
+        """Slopes outside the training domain warn only with the emulator."""
+        import warnings
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            models.gNFW(beta=priors.uniform(3.0, 12.0))
+        with pytest.warns(UserWarning, match="trained on beta in"):
+            models.gNFW(beta=priors.uniform(3.0, 12.0), emulator=True)
+        gnfw = models.gNFW(emulator=True)
+        with pytest.warns(UserWarning, match="trained on alpha in"):
+            gnfw.alpha = 0.01
+
     def test_emulator_false(self):
         """emulator=False means no emulator, like None."""
         gnfw = models.gNFW(emulator=False)
@@ -3488,10 +3522,6 @@ class TestListingAndSelection:
         with pytest.raises(ValueError, match="has a prior"):
             b.getmap(img)
 
-    @pytest.mark.skipif(
-        importlib.util.find_spec("flax") is None,
-        reason="the gNFW emulator needs flax",
-    )
     def test_gnfw_keeps_its_emulator(self, monkeypatch):
         """Unpickling a gNFW does not reload the emulator from disk."""
         g = models.gNFW(emulator=True)

@@ -2,7 +2,6 @@
 
 import os
 import warnings
-from itertools import combinations, product
 
 import h5py
 import jax
@@ -11,41 +10,34 @@ import numpy as np
 from tqdm import tqdm
 
 from .config import Profile
-from ..model import getzero, integral
+from ..model import bounds, getzero, integral
 
 
 def generate_training_data(
     n_samples,
     n_radial,
-    n_edge=0,
-    n_corner=0,
     chunk_size=100,
     show_progress=True,
     output_path=None,
     seed=42,
     resume=True,
+    quadrature="fixed",
 ):
     """Generate labelled training data for the gNFW emulator.
 
-    Computes the Abel-projected gNFW integral on a grid of randomly drawn
-    parameter combinations. Supports boundary-aware sampling so that the
-    emulator learns accurate behaviour at the edges of the training domain.
+    Draws the slopes uniformly in the emulator's inputs (ln alpha, beta,
+    ln(1 - gamma), over ``config.Profile``) and, for each, ``n_radial``
+    radii uniformly along its projection grid (see ``model.bounds``).
 
     Parameters
     ----------
     n_samples : int
-        Number of interior (unconstrained) parameter combinations.
+        Number of slope combinations.
     n_radial : int
-        Number of radial points per parameter combination.
-    n_edge : int or float, optional
-        Boundary face samples. A float < 1 is interpreted as a fraction of
-        ``n_samples``. Default is 0 (no boundary samples).
-    n_corner : int or float, optional
-        Boundary edge/corner samples. A float < 1 is interpreted as a
-        fraction of ``n_samples``. Default is 0.
+        Number of radial points per combination.
     chunk_size : int, optional
-        Number of parameter combinations processed per JAX call (controls
-        memory usage). Default is 100.
+        Number of combinations per JAX call (controls memory usage).
+        Default is 100.
     show_progress : bool, optional
         Show a tqdm progress bar. Default is True.
     output_path : str or None, optional
@@ -56,124 +48,49 @@ def generate_training_data(
     resume : bool, optional
         If True and ``output_path`` exists with a completed dataset, return
         the cached result without recomputing. Default is True.
+    quadrature : str, optional
+        Quadrature of the Abel integral, ``"fixed"`` (default) or
+        ``"adaptive"``, as in :func:`model.integral`.
 
     Returns
     -------
     dict
         Dictionary with keys ``x``, ``alpha``, ``beta``, ``gamma``,
-        ``boundary_alpha``, ``boundary_beta``, ``boundary_gamma``, ``logy``.
-        All values are 1-D JAX arrays of the same length.
+        ``logy``. All values are 1-D JAX arrays of the same length.
     """
-    rng = jax.random.PRNGKey(seed)
-    rng, *subkeys = jax.random.split(rng, 5)
-
-    if isinstance(n_edge, float) and n_edge < 1.0:
-        n_edge = int(n_samples * n_edge)
-    if isinstance(n_corner, float) and n_corner < 1.0:
-        n_corner = int(n_samples * n_corner)
-
-    # Each spec: (n, flag_alpha, flag_beta, flag_gamma)
-    # flag = 0: free, -1: lower boundary, +1: upper boundary
-    boundary_specs = [(n_samples, 0, 0, 0)]
-
-    if n_edge > 0:
-        for i in range(3):
-            for sign in [-1, +1]:
-                flags = [0, 0, 0]
-                flags[i] = sign
-                boundary_specs.append((n_edge, *flags))
-
-    if n_corner > 0:
-        for i, j in combinations(range(3), 2):
-            for si, sj in product([-1, +1], repeat=2):
-                flags = [0, 0, 0]
-                flags[i] = si
-                flags[j] = sj
-                boundary_specs.append((n_corner, *flags))
-
-        for signs in product([-1, +1], repeat=3):
-            boundary_specs.append((n_corner, *signs))
-
-    n_total = sum(spec[0] for spec in boundary_specs)
-    n_pts = n_radial
-
     if not resume and output_path and os.path.exists(output_path):
         os.remove(output_path)
-
     if resume and output_path and os.path.exists(output_path):
         with h5py.File(output_path, "r") as f:
-            if f.attrs.get("complete", False) and "boundary_alpha" in f:
+            if f.attrs.get("complete", False):
                 return {key: jp.array(f[key][:]) for key in f.keys()}
 
-    alpha_chunks, beta_chunks, gamma_chunks = [], [], []
-    flag_a_chunks, flag_b_chunks, flag_g_chunks = [], [], []
-
-    rng, *param_keys = jax.random.split(rng, len(boundary_specs) * 3 + 1)
-    ki = 0
-    for spec in boundary_specs:
-        n, fa, fb, fg = spec
-
-        a = jax.random.uniform(
-            param_keys[ki],
-            (n,),
-            minval=Profile.alpha[0],
-            maxval=Profile.alpha[1],
+    ka, kb, kg, kx = jax.random.split(jax.random.PRNGKey(seed), 4)
+    (a0, a1), (b0, b1), (g0, g1) = Profile.alpha, Profile.beta, Profile.gamma
+    alpha = jp.exp(
+        jax.random.uniform(
+            ka, (n_samples,), minval=np.log(a0), maxval=np.log(a1)
         )
-        b = jax.random.uniform(
-            param_keys[ki + 1],
-            (n,),
-            minval=Profile.beta[0],
-            maxval=Profile.beta[1],
-        )
-        g = jax.random.uniform(
-            param_keys[ki + 2],
-            (n,),
-            minval=Profile.gamma[0],
-            maxval=Profile.gamma[1],
-        )
-        ki += 3
-
-        if fa == -1:
-            a = jp.full((n,), Profile.alpha[0])
-        elif fa == +1:
-            a = jp.full((n,), Profile.alpha[1])
-
-        if fb == -1:
-            b = jp.full((n,), Profile.beta[0])
-        elif fb == +1:
-            b = jp.full((n,), Profile.beta[1])
-
-        if fg == -1:
-            g = jp.full((n,), Profile.gamma[0])
-        elif fg == +1:
-            g = jp.full((n,), Profile.gamma[1])
-
-        alpha_chunks.append(a)
-        beta_chunks.append(b)
-        gamma_chunks.append(g)
-        flag_a_chunks.append(jp.full((n,), fa, dtype=jp.float32))
-        flag_b_chunks.append(jp.full((n,), fb, dtype=jp.float32))
-        flag_g_chunks.append(jp.full((n,), fg, dtype=jp.float32))
-
-    alpha = jp.concatenate(alpha_chunks)
-    beta = jp.concatenate(beta_chunks)
-    gamma = jp.concatenate(gamma_chunks)
-    flag_alpha = jp.concatenate(flag_a_chunks)
-    flag_beta = jp.concatenate(flag_b_chunks)
-    flag_gamma = jp.concatenate(flag_g_chunks)
-
-    rng, xkey = jax.random.split(rng)
-    logx = jax.random.uniform(
-        xkey,
-        (n_total, n_radial - 1),
-        minval=jp.log10(Profile.x[0]),
-        maxval=jp.log10(Profile.x[1]),
     )
-    x = jp.power(10.0, logx)
-    x = jp.concatenate([x, jp.full((n_total, 1), Profile.x[1])], axis=1)
+    beta = jax.random.uniform(kb, (n_samples,), minval=b0, maxval=b1)
+    gamma = 1.00 - jp.exp(
+        jax.random.uniform(
+            kg,
+            (n_samples,),
+            minval=np.log(1.00 - g1),
+            maxval=np.log(1.00 - g0),
+        )
+    )
+    lo, hi = bounds(alpha, beta, gamma, *np.log(Profile.x))
+    s = jax.random.uniform(kx, (n_samples, n_radial))
+    x = jp.exp(lo[:, None] + s * (hi - lo)[:, None])
 
-    _integral_chunk = jax.jit(jax.vmap(integral, in_axes=(0, 0, 0, 0)))
-    n_chunks = (n_total + chunk_size - 1) // chunk_size
+    _integral_chunk = jax.jit(
+        jax.vmap(
+            lambda x, a, b, g: integral(x, a, b, g, quadrature=quadrature)
+        )
+    )
+    n_chunks = (n_samples + chunk_size - 1) // chunk_size
 
     n_done = 0
     if output_path:
@@ -185,7 +102,7 @@ def generate_training_data(
             with h5py.File(output_path, "w") as f:
                 f.create_dataset(
                     "y_raw",
-                    shape=(n_total, n_pts),
+                    shape=(n_samples, n_radial),
                     dtype="float64",
                 )
                 f.attrs["n_samples_done"] = 0
@@ -205,7 +122,7 @@ def generate_training_data(
     y_chunks = []
     for c in iterator:
         s = c * chunk_size
-        e = min(s + chunk_size, n_total)
+        e = min(s + chunk_size, n_samples)
 
         if e <= n_done:
             continue
@@ -225,17 +142,15 @@ def generate_training_data(
     else:
         y_all = jp.concatenate(y_chunks, axis=0)
 
+    # below 1e-20 of J(0), the profile no longer counts for the image
     logy0 = jp.log10(getzero(alpha, beta, gamma))
-    logy_all = jp.log10(y_all) - logy0[:, None]
+    logy_all = jp.maximum(jp.log10(y_all) - logy0[:, None], -20.00)
 
     data = {
         "x": x.ravel(),
-        "alpha": jp.repeat(alpha, n_pts),
-        "beta": jp.repeat(beta, n_pts),
-        "gamma": jp.repeat(gamma, n_pts),
-        "boundary_alpha": jp.repeat(flag_alpha, n_pts),
-        "boundary_beta": jp.repeat(flag_beta, n_pts),
-        "boundary_gamma": jp.repeat(flag_gamma, n_pts),
+        "alpha": jp.repeat(alpha, n_radial),
+        "beta": jp.repeat(beta, n_radial),
+        "gamma": jp.repeat(gamma, n_radial),
         "logy": logy_all.ravel(),
     }
 

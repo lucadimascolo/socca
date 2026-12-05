@@ -65,6 +65,7 @@ The sub-profiles are now evaluated on absolute distances from the bridge axes, s
 - `ncores` raises a `ValueError` under MPI, where it was ignored; `ncores=1` runs in the main process instead of a one-worker pool.
 - `nautilus` warns when it stops at `n_like_max` or `timeout` before converging.
 - `pinits='random'` in the optimizer draws from `seed` instead of NumPy's global random state.
+- The bundled gNFW emulator is retrained (on the fixed quadrature, about 25 times more accurate) and stored as plain weights (`gnfw.npz`) that load without `flax`; custom checkpoints of the old emulator (7 inputs) no longer load.
 - `getmodel(usebest=False)` (and `plot.comparison(usebest=False)`) takes the median of the models of `nsamples=100` posterior draws, not of every sample.
 - A `Disk` drops the `e` and `cbox` of its radial profile, which it never used. Its `losdepth` must be finite, and `losbins` must be an integer of at least 2.
 - `Disk.getgrid` takes the line-of-sight nodes `z` instead of `losdepth` and `losbins`, and `Ellipsoid.getgrid` returns the line-of-sight geometry `(rmin, a)`.

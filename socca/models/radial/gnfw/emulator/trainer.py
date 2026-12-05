@@ -14,18 +14,14 @@ from .io import load_checkpoint, save_checkpoint
 
 
 def mse_loss(model, batch):
-    """Mean squared error in log10-normalised space."""
+    """Mean squared error in log10(J/J0), weighted to the error in J/J0."""
     pred = model(
-        batch["x"],
-        batch["alpha"],
-        batch["beta"],
-        batch["gamma"],
-        boundary_alpha=batch.get("boundary_alpha", 0),
-        boundary_beta=batch.get("boundary_beta", 0),
-        boundary_gamma=batch.get("boundary_gamma", 0),
-        log=True,
+        batch["x"], batch["alpha"], batch["beta"], batch["gamma"], log=True
     )
-    return jp.mean((pred - batch["logy"]) ** 2)
+    # d(J/J0) = ln 10 (J/J0) d log10(J/J0): weight (J/J0)^2, held at 1e-3 in
+    # the tail as a relative error there
+    weight = jp.maximum(10.00 ** batch["logy"], 1.00e-03) ** 2
+    return jp.mean(weight * (pred - batch["logy"]) ** 2)
 
 
 @nnx.jit
@@ -34,60 +30,6 @@ def train_step(model, optimizer, batch):
     loss, grads = nnx.value_and_grad(mse_loss)(model, batch)
     optimizer.update(model, grads)
     return loss
-
-
-def _make_stratified_batches(train_data, rng, interior_fraction=0.70):
-    """Build stratified batch index arrays with a fixed interior/boundary ratio.
-
-    Parameters
-    ----------
-    train_data : dict
-        Training dataset as returned by :func:`data.generate_training_data`.
-    rng : jax.random.PRNGKey
-        PRNG key for shuffling.
-    interior_fraction : float, optional
-        Fraction of each batch drawn from interior (non-boundary) samples.
-        Default is 0.70.
-
-    Returns
-    -------
-    batches : ndarray, shape (n_batches, batch_size)
-        Index arrays; each row is one batch.
-    n_batches : int
-        Number of batches.
-    """
-    flags = (
-        jp.abs(train_data["boundary_alpha"])
-        + jp.abs(train_data["boundary_beta"])
-        + jp.abs(train_data["boundary_gamma"])
-    )
-    interior_idx = jp.where(flags == 0)[0]
-    boundary_idx = jp.where(flags != 0)[0]
-
-    n_per_batch_interior = int(Training.batch_size * interior_fraction)
-    n_per_batch_boundary = Training.batch_size - n_per_batch_interior
-
-    n_batches = min(
-        len(interior_idx) // n_per_batch_interior,
-        len(boundary_idx) // n_per_batch_boundary,
-    )
-
-    rng, k1, k2 = jax.random.split(rng, 3)
-    perm_i = interior_idx[
-        jax.random.permutation(k1, len(interior_idx))[
-            : n_batches * n_per_batch_interior
-        ]
-    ]
-    perm_b = boundary_idx[
-        jax.random.permutation(k2, len(boundary_idx))[
-            : n_batches * n_per_batch_boundary
-        ]
-    ]
-
-    perm_i = perm_i.reshape(n_batches, n_per_batch_interior)
-    perm_b = perm_b.reshape(n_batches, n_per_batch_boundary)
-
-    return jp.concatenate([perm_i, perm_b], axis=1), n_batches
 
 
 def train(
@@ -132,15 +74,8 @@ def train(
     history : dict
         Training history with ``train_loss`` and ``valid_loss`` lists.
     """
-    has_boundary = "boundary_alpha" in train_data
     n_train = len(train_data["x"])
-
-    if has_boundary:
-        _, n_batches = _make_stratified_batches(
-            train_data, jax.random.PRNGKey(seed)
-        )
-    else:
-        n_batches = n_train // Training.batch_size
+    n_batches = n_train // Training.batch_size
 
     if model is None:
         model = create_model(seed=seed)
@@ -180,13 +115,10 @@ def train(
     for epoch in epoch_iterator:
         rng = jax.random.PRNGKey(seed + epoch)
 
-        if has_boundary:
-            batches, _ = _make_stratified_batches(train_data, rng)
-        else:
-            perm = jax.random.permutation(rng, n_train)
-            batches = perm[: n_batches * Training.batch_size].reshape(
-                n_batches, Training.batch_size
-            )
+        perm = jax.random.permutation(rng, n_train)
+        batches = perm[: n_batches * Training.batch_size].reshape(
+            n_batches, Training.batch_size
+        )
 
         epoch_loss = jp.float32(0.0)
         for i in range(n_batches):

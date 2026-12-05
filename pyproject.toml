@@ -53,7 +53,7 @@ include = ["socca*"]
 exclude = ["data*","examples*"]
 
 [tool.setuptools.package-data]
-"socca.models.radial.gnfw.emulator" = ["pretrained/*.dill"]
+"socca.models.radial.gnfw.emulator" = ["pretrained/*.npz"]
 
 [build-system]
 requires = ["setuptools>=42", "wheel"]

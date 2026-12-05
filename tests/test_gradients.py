@@ -112,20 +112,7 @@ def test_profile_gradients(name, fun, base, grid):
         _check(fun, kwargs, x)
 
 
-@pytest.mark.parametrize(
-    "emulator",
-    [
-        None,
-        pytest.param(
-            True,
-            marks=pytest.mark.skipif(
-                importlib.util.find_spec("flax") is None,
-                reason="the gNFW emulator needs flax",
-            ),
-        ),
-    ],
-    ids=["quad", "emulator"],
-)
+@pytest.mark.parametrize("emulator", [None, True], ids=["quad", "emulator"])
 def test_gnfw_gradients(emulator):
     """The gNFW gradients are finite over the supported slope ranges."""
     profile = gNFW(emulator=emulator).profile

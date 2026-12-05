@@ -34,8 +34,15 @@ class gNFW(Profile):
         Controls whether to use the MLP emulator instead of numerical
         integration. Pass ``True`` to use the bundled pre-trained model,
         a file-system path (``str`` or :class:`~pathlib.Path`) to load a
-        custom checkpoint, or ``None`` (default) or ``False`` to use
-        numerical integration. The emulator requires ``flax``.
+        custom one (its weights, ``.npz``, or a training checkpoint, which
+        requires the ``flax`` version that saved it), or ``None`` (default)
+        or ``False`` to use numerical integration. The bundled emulator
+        needs JAX alone; it is accurate to about 3e-4 of Ic and 0.5% in its
+        gradients for realistic slopes (alpha 0.7-2.5, beta 3-6, gamma
+        0-0.8), up to about 1e-2 of Ic and 10% in its gradients at large
+        alpha with beta near 2 and along gamma = -5, and to a few % below
+        1e-3 of the peak. It warns outside its training domain (alpha
+        0.05-10, beta 2-10, gamma -5 to 0.999).
     quadrature : str, optional
         Numerical integration without the emulator: ``"fixed"`` (default),
         a Gauss-Legendre rule, or ``"adaptive"``, adaptive Gauss-Kronrod
@@ -51,7 +58,7 @@ class gNFW(Profile):
     rz : array-like, optional
         Radial grid (in units of rc) for the interpolation path. Only used
         when ``interpolate`` is True. Its first and last values and its
-        size set a log-spaced grid, which the quadrature widens to where
+        size set a log-spaced grid, widened (with or without the emulator) to where
         the profile follows its inner and outer power laws. Default is
         logspace(-7, 2, 1000). It is stored read-only: assign a new grid
         to change it.
@@ -105,23 +112,24 @@ class gNFW(Profile):
         """Return the path to the bundled pre-trained checkpoint."""
         from pathlib import Path
 
-        return Path(__file__).parent / "emulator" / "pretrained" / "gnfw.dill"
+        return Path(__file__).parent / "emulator" / "pretrained" / "gnfw.npz"
 
     @staticmethod
     def _load_emulator(path):
-        """Load a pre-trained gNFW emulator checkpoint from a dill file.
+        """Load a pre-trained gNFW emulator.
 
         Parameters
         ----------
         path : bool or str or pathlib.Path
-            Pass ``True`` to load the bundled pre-trained checkpoint, or
-            a file-system path to load a custom checkpoint produced by
-            :func:`socca.models.radial.gnfw.emulator.train`.
+            ``True`` loads the bundled emulator; a path loads a custom one,
+            either its weights (``.npz``, see ``emulator.weights``) or a
+            training checkpoint (a dill file, which requires the ``flax``
+            version that saved it).
 
         Returns
         -------
-        MLP
-            Trained emulator model ready for inference.
+        Weights or MLP
+            Trained emulator ready for inference.
 
         Notes
         -----
@@ -132,18 +140,26 @@ class gNFW(Profile):
         """
         import sys
         import types
+        from pathlib import Path
+
+        if path is True:
+            path = gNFW._bundled_path()
+        if Path(path).suffix == ".npz":
+            from .emulator.weights import Weights
+
+            return Weights.load(path)
 
         try:
             from flax import nnx  # noqa: F401
         except ImportError as e:
             raise ImportError(
-                "The gNFW emulator requires 'flax'. "
-                "Install with: pip install flax"
+                "A gNFW emulator checkpoint requires 'flax'. "
+                "Install with: pip install socca[emulator]"
             ) from e
 
-        from . import emulator as _pkg
         from .emulator import emulator as _emulator_mod
         from .emulator import config as _config_mod
+        from .emulator import io as _io_mod
         from . import model as _model_mod
         from .emulator.io import load_checkpoint
 
@@ -154,18 +170,15 @@ class gNFW(Profile):
         _fake.emulator = _emulator_mod
         _fake.config = _config_mod
         _fake.model = _model_mod
-        _fake.io = _pkg.io
-        _fake.data = _pkg.data
+        _fake.io = _io_mod
 
         _aliases = {
             "emulate": _fake,
             "emulate.emulator": _emulator_mod,
             "emulate.config": _config_mod,
             "emulate.model": _model_mod,
+            "emulate.io": _io_mod,
         }
-        if path is True:
-            path = gNFW._bundled_path()
-
         _saved = {k: sys.modules.get(k) for k in _aliases}
         sys.modules.update(_aliases)
         try:
@@ -178,6 +191,23 @@ class gNFW(Profile):
                     sys.modules[k] = v
 
         return checkpoint["model"]
+
+    def _check_emulator(self, *names):
+        """Warn if a slope, with the emulator, leaves its training domain."""
+        if self.__dict__.get("_emulator_model") is None:
+            return
+        from .emulator.config import Profile as box
+
+        for name in names or ("alpha", "beta", "gamma"):
+            low, high = getattr(box, name)
+            _warn_range(
+                getattr(self, name, None),
+                name,
+                lower=low,
+                upper=high,
+                note="The gNFW emulator was trained on "
+                f"{name} in [{low:g}, {high:g}].",
+            )
 
     def _rebuild_profile(self):
         """Build (or rebuild) the JIT-compiled profile from current code."""
@@ -206,10 +236,7 @@ class gNFW(Profile):
             # gamma >= 1: zero, projected with a finite gamma for gradients
             finite = gamma < 1.00
             gamma = jp.where(finite, gamma, 0.50)
-            if model is None:
-                lo, hi = bounds(alpha, beta, gamma, *lnrz)
-            else:
-                lo, hi = lnrz
+            lo, hi = bounds(alpha, beta, gamma, *lnrz)
             rz = jp.exp(jax.lax.stop_gradient(jp.linspace(lo, hi, n)))
             if model is None:
                 line = integral(
@@ -285,6 +312,7 @@ class gNFW(Profile):
         model = gNFW._load_emulator(value) if value else None
         self.__dict__["_emulator_model"] = model
         self._numerics("emulator", value)
+        self._check_emulator()
 
     def _numerics_key(self):
         """Return the settings that change the profile but are not parameters."""
@@ -363,6 +391,7 @@ class gNFW(Profile):
             note="This might lead to unphysical models.",
         )
         self._alpha = value
+        self._check_emulator("alpha")
 
     @property
     def beta(self):  # noqa: D102
@@ -377,6 +406,7 @@ class gNFW(Profile):
             note="This might lead to unphysical models.",
         )
         self._beta = value
+        self._check_emulator("beta")
 
     @property
     def gamma(self):  # noqa: D102
@@ -392,6 +422,7 @@ class gNFW(Profile):
             note="The map is zero there (Ic would be infinite).",
         )
         self._gamma = value
+        self._check_emulator("gamma")
 
     @staticmethod
     def _density(r, Ic, rc, alpha, beta, gamma):

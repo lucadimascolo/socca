@@ -1,7 +1,6 @@
 """I/O utilities for gNFW emulator checkpoints and training data."""
 
 import dill
-import h5py
 import numpy as np
 import jax.numpy as jp
 
@@ -16,6 +15,8 @@ def save_data(path, data):
     data : dict
         Dictionary mapping field names to arrays.
     """
+    import h5py
+
     with h5py.File(path, "w") as f:
         for key, val in data.items():
             f.create_dataset(key, data=np.array(val))
@@ -34,6 +35,8 @@ def load_data(path):
     dict
         Dictionary mapping field names to JAX arrays.
     """
+    import h5py
+
     with h5py.File(path, "r") as f:
         return {key: jp.array(f[key][:]) for key in f.keys()}
 
