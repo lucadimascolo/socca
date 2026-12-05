@@ -29,6 +29,7 @@ from .methods import (
     run_optimizer,
 )
 from .methods.utils import circular_quantile
+from .methods.utils import systematic_draws
 from .methods.utils import weighted_quantile
 
 from ..pool.mpi import MPI_COMM, MPI_RANK, MPI_SIZE
@@ -719,6 +720,7 @@ class fitter:
         img=None,
         doresp=False,
         doexp=False,
+        nsamples=100,
     ):
         """
         Generate best-fit or median model from sampling results.
@@ -751,8 +753,8 @@ class fitter:
             components.
         usebest : bool, optional
             If True, compute model at weighted median parameters.
-            If False, compute median model by marginalizing over all
-            samples. Default is True.
+            If False, compute the pixel-wise median of the models of
+            `nsamples` posterior draws. Default is True.
         img : Image, optional
             Image object to use for model computation. If None, uses
             self.img. Default is None.
@@ -760,6 +762,10 @@ class fitter:
             Whether to apply instrument response. Default is False.
         doexp : bool, optional
             Whether to apply exposure map. Default is False.
+        nsamples : int, optional
+            Number of posterior draws with usebest=False, taken by
+            systematic resampling of the weighted samples (the same for
+            every call). Default is 100.
 
         Returns
         -------
@@ -776,6 +782,7 @@ class fitter:
         ------
         ValueError
             If an unknown model component name is provided in `what`, if
+            `nsamples` is below 1 with usebest=False, if
             `component` matches no component of the model or names one
             twice, or if the model changed after this fitter was created.
 
@@ -783,9 +790,8 @@ class fitter:
         -----
         For optimizer results, only usebest=True mode is supported.
         The weighted median uses importance weights for nested sampling
-        results. When usebest=False, the method marginalizes over all
-        posterior samples to compute the median model, which can be
-        computationally expensive for large sample sets.
+        results. With usebest=False, the median of the drawn models varies
+        by about 1/sqrt(nsamples) of the posterior spread of each pixel.
 
         Examples
         --------
@@ -837,20 +843,16 @@ class fitter:
                 mraw, msmo, mbkg, _ = gm(p)
                 msmo = msmo - mbkg
             else:
-                mraw, msmo, mbkg = [], [], []
-                for sample in self.samples:
-                    mraw_, msmo_, mbkg_, _ = gm(sample)
-                    msmo_ = msmo_ - mbkg_
-                    mraw.append(mraw_)
-                    del mraw_
-                    msmo.append(msmo_)
-                    del msmo_
-                    mbkg.append(mbkg_)
-                    del mbkg_
-
-                mraw = weighted_quantile(mraw, 0.50, self.weights, axis=0)
-                msmo = weighted_quantile(msmo, 0.50, self.weights, axis=0)
-                mbkg = weighted_quantile(mbkg, 0.50, self.weights, axis=0)
+                if nsamples < 1:
+                    raise ValueError(
+                        f"nsamples is {nsamples}: draw at least one."
+                    )
+                maps = [[], [], []]
+                for i in systematic_draws(self.weights, nsamples):
+                    mraw_, msmo_, mbkg_, _ = gm(self.samples[i])
+                    for out, m in zip(maps, [mraw_, msmo_ - mbkg_, mbkg_]):
+                        out.append(np.asarray(m))
+                mraw, msmo, mbkg = [np.median(m, axis=0) for m in maps]
 
         if isinstance(what, str):
             if what.lower() == "all":

@@ -1896,3 +1896,40 @@ class TestCorner:
         other.labels = other.labels[::-1]
         with pytest.raises(ValueError, match="same free parameters"):
             corner_compare([self._fit(simple_hdu), other], show=False)
+
+
+class TestMarginalModel:
+    """getmodel(usebest=False) takes the median of nsamples draws."""
+
+    def test_systematic_draws(self):
+        """Each sample is drawn about n times its weight, the same each call."""
+        from socca.fitting.methods.utils import systematic_draws
+
+        weights = np.array([0.0, 0.1, 0.6, 0.3, 0.0])
+        draws = systematic_draws(weights, 100)
+        counts = np.bincount(draws, minlength=5)
+        assert np.all(np.abs(counts - 100 * weights) <= 1)
+        np.testing.assert_array_equal(draws, systematic_draws(weights, 100))
+
+    def test_nsamples_models(self, simple_hdu):
+        """Only nsamples models are computed, and fewer than 1 raises."""
+        fit = _gaussian_fitter(simple_hdu)
+        fit.method = "nautilus"
+        centre = [simple_hdu.header["CRVAL1"], simple_hdu.header["CRVAL2"]]
+        fit.samples = np.random.default_rng(0).normal(centre, 1e-4, (1000, 2))
+        fit.weights = np.ones(1000) / 1000
+        calls = []
+        original = fit.mod._getmodel
+
+        def count(*args, **kwargs):
+            calls.append(1)
+            return original(*args, **kwargs)
+
+        with patch.object(fit.mod, "_getmodel", count):
+            mraw, msmo, mbkg = fit.getmodel(usebest=False, nsamples=20)
+        assert len(calls) == 20
+        assert mraw.shape == fit.img.data.shape
+        best = fit.getmodel()[0]
+        np.testing.assert_allclose(mraw, best, atol=1e-2 * np.max(best))
+        with pytest.raises(ValueError, match="nsamples is 0"):
+            fit.getmodel(usebest=False, nsamples=0)

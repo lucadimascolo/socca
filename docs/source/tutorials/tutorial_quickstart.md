@@ -241,7 +241,7 @@ The results are dumped into a `pickle` file (via `dill`), in order to de-seriali
 ```
 
 ```{note}
-By default, **``socca``** uses the best-fit parameters (i.e. those maximizing the posterior probability) to generate the model image shown in the comparison plot. In the case of strong parameter degeneracies, it is however more appropriate to consider the model obtained by marginalizing over the individual models generated for each sample in the posterior distribution. This can be achieved by passing the `usebest=False` argument to `fit.plot.comparison()`. Please note that, since this involves generating a model image for each sample in the posterior distribution, such an option is significantly more computationally expensive than using the best-fit parameters.
+By default, **``socca``** uses the best-fit parameters (i.e. those maximizing the posterior probability) to generate the model image shown in the comparison plot. In the case of strong parameter degeneracies, it is however more appropriate to consider the model obtained by marginalizing over the individual models generated for each sample in the posterior distribution. This can be achieved by passing the `usebest=False` argument to `fit.plot.comparison()`. Please note that, since this involves generating a model image for each of `nsamples` (default: 100) draws from the posterior distribution, such an option is more computationally expensive than using the best-fit parameters.
 ```
 
 Additionally, it is possible to generate a corner plot of the posterior distributions of all free parameters simply by calling:

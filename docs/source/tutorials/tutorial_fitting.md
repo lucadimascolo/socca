@@ -204,7 +204,7 @@ A selection that matches no component of the model, or names the same component 
 >>> model_raw, model_smoothed, model_background = fit.getmodel(component=[0, 2])
 ```
 
-When `usebest=True` (default), the model is computed using the weighted median of the posterior samples for each parameter. When `usebest=False`, the method instead computes the model for each posterior sample individually and returns the median of the resulting model realizations. The latter approach can be useful for capturing non-linear effects in the model, but is significantly slower.
+When `usebest=True` (default), the model is computed using the weighted median of the posterior samples for each parameter. When `usebest=False`, the method instead computes the model for `nsamples` (default: 100) draws from the weighted posterior samples and returns the pixel-wise median of these model realizations. The draws use systematic resampling, so they are the same at every call and follow the weights closely; the median varies by about `1/sqrt(nsamples)` of the posterior spread of each pixel. The latter approach can be useful for capturing non-linear effects in the model, but is `nsamples` times slower.
 
 For the optimizer method, `getmodel()` uses the optimal parameters found during optimization (`fit.results.x`), regardless of the `usebest` setting.
 

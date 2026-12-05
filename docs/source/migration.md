@@ -65,6 +65,7 @@ The sub-profiles are now evaluated on absolute distances from the bridge axes, s
 - `ncores` raises a `ValueError` under MPI, where it was ignored; `ncores=1` runs in the main process instead of a one-worker pool.
 - `nautilus` warns when it stops at `n_like_max` or `timeout` before converging.
 - `pinits='random'` in the optimizer draws from `seed` instead of NumPy's global random state.
+- `getmodel(usebest=False)` (and `plot.comparison(usebest=False)`) takes the median of the models of `nsamples=100` posterior draws, not of every sample.
 - A `Disk` drops the `e` and `cbox` of its radial profile, which it never used. Its `losdepth` must be finite, and `losbins` must be an integer of at least 2.
 - `Disk.getgrid` takes the line-of-sight nodes `z` instead of `losdepth` and `losbins`, and `Ellipsoid.getgrid` returns the line-of-sight geometry `(rmin, a)`.
 - A profile belongs to one component: wrapping it twice, wrapping a profile that is already in a model, or adding a wrapped profile to a model raises an error. Use `copy.copy` of the profile instead (a deep copy keeps the component id).

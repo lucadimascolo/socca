@@ -118,6 +118,15 @@ def get_imp_weights(logw, logz=None):
     return np.exp(wt)
 
 
+# Systematic resampling
+# --------------------------------------------------------
+def systematic_draws(weights, n, seed=0):
+    """Return n draws with these weights: one offset, even CDF steps."""
+    cdf = np.cumsum(np.asarray(weights, dtype=float))
+    u = (np.random.default_rng(seed).random() + np.arange(n)) / n
+    return np.minimum(np.searchsorted(cdf / cdf[-1], u), len(cdf) - 1)
+
+
 # Weighted quantiles
 # --------------------------------------------------------
 def weighted_quantile(a, quantiles, weights, axis=0):
