@@ -99,6 +99,8 @@ A selection that matches no component of the model, or names the same component 
 
 Any additional keyword arguments are passed directly to the underlying `corner.corner()` function, allowing full customization of the plot appearance.
 
+The 1D panels are titled with the median and the 16th-84th percentile errors, rounded to two significant digits of the smaller error; `show_titles=False` removes them, and `title_fmt` or `titles` replace them.
+
 ### Comparing fits
 
 `corner_compare` overlays the posteriors of several fits of the same free parameters (for instance, one model fitted to different data) on one figure, with axis limits covering every fit and a legend:
@@ -108,7 +110,7 @@ Any additional keyword arguments are passed directly to the underlying `corner.c
 >>> corner_compare([fit_a, fit_b], labels=['data A', 'data B'], name='corner_ab')
 ```
 
-It takes `name`, `fmt`, `component`, `sigma`, `bins` and `show` as `corner()` does, and `colors` (default: the matplotlib cycle); fits with different free parameters, or the same ones in another order, raise an error.
+It takes `name`, `fmt`, `component`, `sigma`, `bins` and `show` as `corner()` does, and `colors` (default: the matplotlib cycle); fits with different free parameters, or the same ones in another order, raise an error. The panel titles are off, as they would overlap.
 
 ```{note}
 For {ref}`periodic parameters <periodic-parameters>` (e.g. a position angle `theta`) whose prior spans whole periods, the plotted samples are unwrapped around their circular mean before the axis limits and histograms are computed, so a posterior straddling the wrap boundary is shown as a single tight cluster rather than two disjoint ones at either edge. The values themselves are left in the parameter's own units (e.g. still radians for `theta`, with the circular mean inside the prior's range, though the tails may extend past its edges), so no special interpretation is needed; any `truths` value for that parameter is unwrapped the same way before plotting.

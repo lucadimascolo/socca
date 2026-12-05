@@ -233,7 +233,7 @@ def corner_compare(
             show=False,
             fig=fig,
             color=color,
-            **kwargs,
+            **{"show_titles": False, **kwargs},
         )
     handles = [Line2D([], [], color=c, lw=2.00) for c in colors]
     fig.legend(handles, labels, loc="upper right", frameon=False)
@@ -307,6 +307,10 @@ class Plotter:
             (median and 1-sigma intervals).
         bins : int, optional
             Number of bins for histograms. Default is 40.
+            The 1D panels are titled with the median and the 16-84%
+            errors, to two significant digits of the smaller one; pass
+            ``show_titles=False`` (or ``title_fmt``, ``titles``) to
+            change them.
         show : bool, optional
             If False, return the figure, open, instead of showing (or,
             with `name`, after saving) and closing it. Default is True.
@@ -378,6 +382,27 @@ class Plotter:
                         - period / 2.00
                         + mean
                     )
+
+        # median and errors to two significant digits of the smaller error
+        title_fmt = []
+        for s in samples[:, indices].T:
+            lo, mid, hi = corner.quantile(
+                s, [0.16, 0.50, 0.84], weights=self.fit.weights
+            )
+            err = min(mid - lo, hi - mid)
+            digits = 1 - int(np.floor(np.log10(err))) if err > 0 else 2
+            title_fmt.append(f".{max(0, digits)}f")
+        kwargs.setdefault("show_titles", True)
+        kwargs.setdefault("title_fmt", title_fmt)
+        kwargs.setdefault(
+            "titles",
+            [
+                f"{self.fit.labels[i]} [{self.fit.units[i]}]"
+                if self.fit.units[i]
+                else self.fit.labels[i]
+                for i in indices
+            ],
+        )
 
         fig = corner.corner(
             data=samples[:, indices],

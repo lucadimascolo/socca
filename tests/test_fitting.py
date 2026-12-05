@@ -1,6 +1,7 @@
 """Tests for socca.fitting module."""
 
 import os
+import re
 from pathlib import Path
 from unittest.mock import patch
 import warnings
@@ -1886,6 +1887,24 @@ class TestCorner:
         assert low <= fits[0].samples[:, 0].min()
         assert high >= fits[1].samples[:, 0].max()
         assert [t.get_text() for t in fig.legends[0].get_texts()] == ["a", "b"]
+        plt.close(fig)
+
+    def test_titles(self, simple_hdu):
+        """The 1D panels show the median to two digits of the error."""
+        import matplotlib.pyplot as plt
+        from socca.plotting import corner_compare
+
+        fit = self._fit(simple_hdu)
+        fit.samples[:, 1] = np.random.default_rng(2).normal(0.0, 0.0155, 500)
+        fig = fit.plot.corner(show=False)
+        titles = [ax.get_title() for ax in fig.axes if ax.get_title()]
+        # errors ~1e-4 and ~1.5e-2: 6 and 3 decimals
+        assert titles[0].startswith("comp_00_xc [deg] = ${")
+        assert re.fullmatch(r".*\{\d+\.\d{6}\}_\{-0\.0000\d\d\}.*", titles[0])
+        assert re.fullmatch(r".*\{-?\d\.\d{3}\}_\{-0\.0\d\d\}.*", titles[1])
+        plt.close(fig)
+        fig = corner_compare([fit, self._fit(simple_hdu)], show=False)
+        assert not any(ax.get_title() for ax in fig.axes)
         plt.close(fig)
 
     def test_compare_other_parameters(self, simple_hdu):
