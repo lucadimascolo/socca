@@ -15,7 +15,7 @@ An image can be loaded by passing a FITS file (or an equivalent object) to `Imag
 
 The input image can be alternatively provided as a filename (a string or a `pathlib.Path`) pointing to a FITS file or a FITS `hdu` object. If a FITS file contains multiple HDUs, the first HDU is loaded by default. A different HDU can be selected using the `img_idx` keyword; selecting a table HDU raises an error.
 
-Without a FITS file at hand, e.g. to generate model maps, `WCSgrid.from_center` builds a zero-filled HDU and its coordinate grid from a sky position, a pixel size (in degrees) and a map shape `(ny, nx)`:
+Without a FITS file at hand, e.g. to generate model maps, `WCSgrid.from_center` builds a zero-filled HDU and its coordinate grid from a sky position, a pixel size (in degrees) and a map shape `(ny, nx)`, with the position on pixel `(ny // 2, nx // 2)`:
 
 ```python
 >>> from astropy.coordinates import SkyCoord

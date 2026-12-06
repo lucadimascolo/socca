@@ -52,8 +52,10 @@ class TestWCSgridFromCenter:
         hdu, grid = data.WCSgrid.from_center(center, 1.0e-3, (30, 41))
         assert hdu.data.shape == (30, 41)
         assert grid.x.shape == (1, 30, 41)
-        ra, dec = WCS(hdu.header).all_pix2world(20.5, 15.0, 0)
+        ra, dec = WCS(hdu.header).all_pix2world(20.0, 15.0, 0)
         assert np.isclose(ra, 150.0) and np.isclose(dec, 2.0)
+        hdu, _ = data.WCSgrid.from_center(center, 1.0e-3, 101)
+        assert np.allclose(WCS(hdu.header).world_to_pixel(center), 50.0)
         assert np.isclose(hdu.header["CDELT1"], -1.0e-3)
 
     def test_square_and_subgrid(self):

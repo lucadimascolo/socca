@@ -408,7 +408,8 @@ class WCSgrid:
         Parameters
         ----------
         center : astropy.coordinates.SkyCoord
-            Sky position of the map centre.
+            Sky position of the centre pixel, ``(ny // 2, nx // 2)`` from 0,
+            the pixel at the origin of an FFT-centred map.
         cdelt : float
             Pixel size, in degrees.
         shape : int or tuple of int
@@ -429,7 +430,7 @@ class WCSgrid:
         center = center.icrs
 
         wcs = WCS(naxis=2)
-        wcs.wcs.crpix = [1.00 + 0.50 * nx, 1.00 + 0.50 * ny]
+        wcs.wcs.crpix = [1.00 + nx // 2, 1.00 + ny // 2]
         wcs.wcs.cdelt = [-abs(cdelt), abs(cdelt)]
         wcs.wcs.crval = [center.ra.deg, center.dec.deg]
         wcs.wcs.ctype = [f"RA---{projection}", f"DEC--{projection}"]
