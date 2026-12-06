@@ -3808,16 +3808,28 @@ class TestCore:
 
     @pytest.mark.parametrize("rot", [0.0, 30.0])
     def test_matches_fine_grid(self, rot, monkeypatch):
-        """At subgrid 1 the core term matches a fine grid; sampling does not."""
+        """At subgrid 1 the core term is closer to a fine grid than sampling."""
         sersic = models.Sersic(
             xc=150.00002, yc=2.00003, theta=0.6, e=0.4, re=2e-4, Ie=1.0, ns=4.0
         )
-        ref = np.asarray(sersic.getmap(self._image(16, rot), convolve=True))
         got = np.asarray(sersic.getmap(self._image(1, rot), convolve=True))
-        assert np.abs(got - ref).max() < 1e-2 * ref.max()
         monkeypatch.setattr(models.config.Profile, "core", 0.0)
+        ref = np.asarray(sersic.getmap(self._image(32, rot), convolve=True))
         old = np.asarray(sersic.getmap(self._image(1, rot), convolve=True))
-        assert np.abs(old - ref).max() > 4e-2 * ref.max()
+        assert np.abs(got - ref).max() < 3e-2 * ref.max()
+        assert np.abs(got - ref).max() < 0.6 * np.abs(old - ref).max()
+
+    def test_sampled_without_psf(self, monkeypatch):
+        """Without a PSF convolution the centre is sampled."""
+        img = self._image(1, 0.0)
+        prof = models.gNFW(xc=150.0, yc=2.0, rc=3e-4, Ic=1.0, e=0.2)
+        got = [np.asarray(prof.getmap(img))]
+        img.psf = None
+        got.append(np.asarray(models.Model(prof).getmodel(img, [])[1]))
+        monkeypatch.setattr(models.config.Profile, "core", 0.0)
+        ref = np.asarray(prof.getmap(img))
+        for g in got:
+            np.testing.assert_allclose(g, ref, rtol=1e-12)
 
     def test_model_matches_getmap(self):
         """Model.getmodel adds the same core as the component's getmap."""

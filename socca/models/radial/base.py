@@ -379,21 +379,19 @@ class Profile(Component):
         >>> model_map = beta.getmap(img, convolve=True)
         """
         kwarg = self._getpars(self._keymap())
-        mgrid = self._evaluate(img, **kwarg)
-        if not self._core:
+        core = self._core and convolve and img.psf is not None
+        mgrid = self._evaluate(img, core=core, **kwarg)
+        if not core:
             return self._convolve(img, mgrid, convolve)
-        core = self._core_fft(img, **kwarg)
-        if convolve and img.psf is not None:
-            mfft = img.fft.fft(mgrid) + core
-            return img.convolve.crop(mfft * img.convolve.psf_fft)
-        return self._convolve(img, mgrid + img.fft.ifft(core), convolve)
+        mfft = img.fft.fft(mgrid) + self._core_fft(img, **kwarg)
+        return img.convolve.crop(mfft * img.convolve.psf_fft)
 
     def _keymap(self):
         """Map the keywords of _evaluate to parameter names."""
         keys = _subkeys(self) + ["xc", "yc", "theta", "e", "cbox"]
         return {key: key for key in keys}
 
-    def _evaluate(self, img, **kwarg):
+    def _evaluate(self, img, core=False, **kwarg):
         """
         Evaluate the profile on the image grid with explicit parameters.
 
@@ -405,6 +403,9 @@ class Profile(Component):
         ----------
         img : Image
             Image object containing grid, PSF, and WCS information.
+        core : bool, optional
+            Hold the profile at its value at the core radius inside it, for
+            the core term added by _core_fft. Default is False.
         **kwarg : dict
             All parameters including xc, yc, theta, e, cbox and profile-specific
             parameters (e.g., rc, Ic, beta for Beta profile).
@@ -421,7 +422,7 @@ class Profile(Component):
         cbox = kwarg.pop("cbox")
 
         rgrid = self.getgrid(img.grid, xc, yc, theta, e, cbox)
-        if self._core:
+        if core:
             rgrid = jp.maximum(
                 rgrid, self._core_frame(img, xc, yc, theta, e)[0]
             )
@@ -429,7 +430,12 @@ class Profile(Component):
 
     @property
     def _core(self):
-        """Whether the centre is added in Fourier space: a cusp, cbox fixed at 0."""
+        """
+        Whether the centre is added in Fourier space: a cusp, cbox fixed at 0.
+
+        It is added only before a PSF convolution, which removes the
+        frequencies beyond the grid; without one the centre is sampled.
+        """
         return (
             self._cusp
             and config.Profile.core > 0

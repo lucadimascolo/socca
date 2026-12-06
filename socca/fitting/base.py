@@ -545,10 +545,13 @@ class fitter:
         The model is computed again with one more sub-pixel per side; a
         change of chi^2 > 1 warns. Cusps without the core term are left out.
         """
+        core = self.img.psf is not None
         comps = [
             c
             for c in self.mod.components
-            if not (isinstance(c, Profile) and c._cusp and not c._core)
+            if not (
+                isinstance(c, Profile) and c._cusp and not (c._core and core)
+            )
         ]
         if not comps:
             return

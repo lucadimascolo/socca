@@ -1103,14 +1103,22 @@ class Model:
         for nc in comp_:
             comp = self.components[nc]
             kwarg = comp._build_kwargs(pars, self._prefix[nc])
-            mone = comp._evaluate(img, **kwarg)
+            core = (
+                isinstance(comp, Profile)
+                and comp._core
+                and img.psf is not None
+            )
+            if core:
+                mone = comp._evaluate(img, core=True, **kwarg)
+            else:
+                mone = comp._evaluate(img, **kwarg)
 
             if self.positive[nc] and self.type[nc] != "Point":
                 mneg = jp.where(mone < 0.00, 1.00, mneg)
 
-            if isinstance(comp, Profile) and comp._core:
-                core = comp._core_fft(img, **kwarg)
-                mpts += core * response(kwarg) if doresp else core
+            if core:
+                spec = comp._core_fft(img, **kwarg)
+                mpts += spec * response(kwarg) if doresp else spec
                 haspts = True
 
             if self.type[nc] == "Point":
