@@ -556,7 +556,11 @@ class fitter:
         if not comps:
             return
         sub = self.img.subgrid + 1
-        if 80 * sub**2 * self.img.data.size > 2**32:
+        # bytes per sub-pixel, with the line-of-sight cube of a Disk
+        los = [
+            getattr(getattr(c, "vertical", None), "losbins", 0) for c in comps
+        ]
+        if (80 + 40 * max(los)) * sub**2 * self.img.data.size > 2**32:
             warnings.warn(
                 f"The model grid is not checked for aliasing (subgrid {sub} "
                 "would need over 4 GB)."
@@ -576,6 +580,11 @@ class fitter:
                         self.img, p, self._doresp, self._doexp, comps
                     )[:2]
                 )
+        except Exception as exc:  # the fit is done: never lose it here
+            warnings.warn(
+                f"The model grid is not checked for aliasing ({exc!r})."
+            )
+            return
         finally:
             self.img.grid = grid
         (r0, s0), (r1, s1) = models

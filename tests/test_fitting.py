@@ -1998,3 +1998,14 @@ class TestAliasing:
         """A well-resolved source does not warn."""
         self._fit(simple_hdu, 0.01)
         assert not [w for w in recwarn if "aliases" in str(w.message)]
+
+    def test_failure_warns(self, simple_hdu, monkeypatch):
+        """A failing check warns, and does not lose the fit."""
+        fit = self._fit(simple_hdu, 0.01)
+
+        def fail(*args, **kwargs):
+            raise MemoryError("out of memory")
+
+        monkeypatch.setattr(fit.mod, "_getmodel", fail)
+        with pytest.warns(UserWarning, match="not checked.*out of memory"):
+            fit._check_subgrid()
