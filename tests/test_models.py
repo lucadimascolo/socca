@@ -930,6 +930,20 @@ class TestgNFW:
 class TestSelfSimilar:
     """Tests for the SelfSimilar profile."""
 
+    def test_table_range(self):
+        """Fixed z of any kind extend the table; beyond it the map is NaN."""
+        pars = dict(
+            M500=5e14, P0=8.0, c500=1.2, alpha=1.05, beta=5.5, gamma=0.3
+        )
+        r = np.array([0.0, 1e-3])
+        for z in (12.0, np.asarray(12.0), jp.asarray(12.0)):
+            comp = models.SelfSimilar(M500=5e14, z=z)
+            assert comp._cosmo_table["z"][-1] >= 12.0
+            assert np.all(np.isfinite(comp.profile(r, z=12.0, **pars)))
+        comp = models.SelfSimilar(M500=5e14, z=lambda comp_00_z: comp_00_z)
+        assert np.isclose(comp._cosmo_table["z"][-1], 10.0)
+        assert np.all(np.isnan(comp.profile(r, z=12.0, **pars)))
+
     def test_compton_y(self):
         """The map is the Compton y of an independent line-of-sight quadrature."""
         import astropy.constants as const

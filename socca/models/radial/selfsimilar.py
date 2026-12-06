@@ -25,9 +25,10 @@ class SelfSimilar(gNFW):
     sigma_T / (m_e c^2) times the projected pressure, so the image must be
     in units of y. M500 [Msun], z, P0, c500 and the slopes are parameters;
     the cosmology is that of the model (see ``Model.set_cosmology``). E(z)
-    and D_A(z) are tabulated up to ``config.SelfSimilar.zmax`` (or the
-    upper end of the z prior) and held beyond: a Gaussian z near 0 should
-    be truncated, ``TruncatedNormal(mean, sigma, low=0.0)``.
+    and D_A(z) are tabulated up to ``config.SelfSimilar.zmax``, or a larger
+    fixed z or upper end of the z prior; beyond, as a tied z can be, the
+    map is NaN, which a fit refuses. A Gaussian z near 0 should be
+    truncated, ``TruncatedNormal(mean, sigma, low=0.0)``.
 
     Parameters
     ----------
@@ -105,9 +106,13 @@ class SelfSimilar(gNFW):
         cfg = config.SelfSimilar
         c = self._cosmo
         hd = c.hubble_distance.to(u.Mpc).value
-        hi = self.z if np.isscalar(self.z) else 0.00
+        hi = self.z if np.ndim(self.z) == 0 else 0.00
         if isinstance(self.z, numpyro.distributions.Distribution):
             hi = getattr(self.z.support, "upper_bound", 0.00)
+        try:
+            hi = float(hi)
+        except (TypeError, ValueError):  # tied: up to zmax
+            hi = 0.00
         zmax = max(cfg.zmax, float(hi)) if np.isfinite(hi) else cfg.zmax
 
         def table(t):
@@ -147,7 +152,8 @@ class SelfSimilar(gNFW):
         """Scale radius rs [Mpc], pressure normalisation [keV cm^-3] and slopes of M500, z."""
         tab, f, v = self._cosmo_table, self._scaling, self._values
         hr = tab["H0"] / f["H0"]
-        E = jp.interp(z, tab["z"], tab["E"])
+        # NaN beyond the table, as a tied z can be: the fit refuses it
+        E = jp.interp(z, tab["z"], tab["E"], right=jp.nan)
         rhoc = tab["rhoc0"] * E**2
         r500 = (3.00 * M500 / (4.00 * jp.pi * 500.00 * rhoc)) ** (1.00 / 3.00)
         G = const.G.to(u.keV / u.cm**3 * u.Mpc**4 / u.Msun**2).value
@@ -180,7 +186,8 @@ class SelfSimilar(gNFW):
         rs, P, alpha, beta, gamma = self._scales(
             M500, z, P0, c500, alpha, beta, gamma
         )
-        DA = z * jp.interp(z, self._cosmo_table["z"], self._cosmo_table["DAz"])
+        tab = self._cosmo_table
+        DA = z * jp.interp(z, tab["z"], tab["DAz"], right=jp.nan)
         sigma = (const.sigma_T / (const.m_e * const.c**2)).to(u.cm**2 / u.keV)
         y = sigma.value * u.Mpc.to(u.cm) * P * rs
         return jp.rad2deg(rs / DA), y, alpha, beta, gamma
