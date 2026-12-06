@@ -26,7 +26,8 @@ class SelfSimilar(gNFW):
     in units of y. M500 [Msun], z, P0, c500 and the slopes are parameters;
     the cosmology is that of the model (see ``Model.set_cosmology``). E(z)
     and D_A(z) are tabulated up to ``config.SelfSimilar.zmax``, or a larger
-    fixed z or upper end of the z prior; beyond, as a tied z can be, the
+    fixed z or upper end of the z prior (its 1 - 1e-9 quantile if it has
+    none); beyond, as a tied z can be, the
     map is NaN, which a fit refuses. A Gaussian z near 0 should be
     truncated, ``TruncatedNormal(mean, sigma, low=0.0)``.
 
@@ -108,7 +109,9 @@ class SelfSimilar(gNFW):
         hd = c.hubble_distance.to(u.Mpc).value
         hi = self.z if np.ndim(self.z) == 0 else 0.00
         if isinstance(self.z, numpyro.distributions.Distribution):
-            hi = getattr(self.z.support, "upper_bound", 0.00)
+            hi = getattr(self.z.support, "upper_bound", np.inf)
+            if not np.isfinite(hi):  # unbounded: up to a far quantile
+                hi = self.z.icdf(1.00 - 1.00e-09)
         try:
             hi = float(hi)
         except (TypeError, ValueError):  # tied: up to zmax
@@ -123,14 +126,15 @@ class SelfSimilar(gNFW):
 
         # cubic grid in z, halved until linear interpolation errs < ztol at
         # the midpoints; D_A / z -> c / H0 at z = 0; midpoints below z = 1e-3
-        # are skipped (astropy's D_A cancels digits at z ~ 1e-10)
+        # are skipped (astropy's D_A cancels digits at z ~ 1e-10); it stops
+        # too at the noise of astropy's quadrature, ~4e-8 at z ~ 20
         t = np.linspace(0.00, 1.00, 17)
         f = table(t)
-        err = np.inf
-        while err > cfg.ztol:
+        err, last = np.finfo(float).max, np.inf
+        while cfg.ztol < err < 0.50 * last:
             tm = 0.50 * (t[1:] + t[:-1])
             fm = table(tm)
-            err = np.abs(0.50 * (f[:, 1:] + f[:, :-1]) / fm - 1.00)
+            last, err = err, np.abs(0.50 * (f[:, 1:] + f[:, :-1]) / fm - 1.00)
             err = err[:, zmax * tm**3 > 1.00e-03].max()
             t = np.insert(t, np.arange(1, t.size), tm)
             f = np.insert(f, np.arange(1, f.shape[1]), fm, axis=1)

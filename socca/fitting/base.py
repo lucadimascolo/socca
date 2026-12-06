@@ -543,15 +543,12 @@ class fitter:
         Warn if the model grid aliases at the fit.
 
         The model is computed again with one more sub-pixel per side; a
-        change of chi^2 > 1 warns. Cusps without the core term are left out.
+        change of chi^2 > 1 warns. Cusps with a free cbox are left out.
         """
-        core = self.img.psf is not None
         comps = [
             c
             for c in self.mod.components
-            if not (
-                isinstance(c, Profile) and c._cusp and not (c._core and core)
-            )
+            if not (isinstance(c, Profile) and c._cusp and not c._core)
         ]
         if not comps:
             return
@@ -580,7 +577,7 @@ class fitter:
                         self.img, p, self._doresp, self._doexp, comps
                     )[:2]
                 )
-        except Exception as exc:  # the fit is done: never lose it here
+        except (MemoryError, jax.errors.JaxRuntimeError) as exc:
             warnings.warn(
                 f"The model grid is not checked for aliasing ({exc!r})."
             )

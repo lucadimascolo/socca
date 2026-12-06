@@ -940,6 +940,9 @@ class TestSelfSimilar:
             comp = models.SelfSimilar(M500=5e14, z=z)
             assert comp._cosmo_table["z"][-1] >= 12.0
             assert np.all(np.isfinite(comp.profile(r, z=12.0, **pars)))
+        comp = models.SelfSimilar(M500=5e14)
+        comp.z = numpyro.distributions.TruncatedNormal(8.0, 2.0, low=0.0)
+        assert comp._cosmo_table["z"][-1] > 19.0
         comp = models.SelfSimilar(M500=5e14, z=lambda comp_00_z: comp_00_z)
         assert np.isclose(comp._cosmo_table["z"][-1], 10.0)
         assert np.all(np.isnan(comp.profile(r, z=12.0, **pars)))

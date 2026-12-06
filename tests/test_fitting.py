@@ -1999,6 +1999,17 @@ class TestAliasing:
         self._fit(simple_hdu, 0.01)
         assert not [w for w in recwarn if "aliases" in str(w.message)]
 
+    def test_sampled_cusp_warns(self, simple_hdu):
+        """Without a PSF a cusp is sampled, and checked."""
+        img = data.Image(simple_hdu, noise=noise.Normal(sigma=0.1))
+        xc, yc = simple_hdu.header["CRVAL1"], simple_hdu.header["CRVAL2"]
+        sersic = models.Sersic(
+            xc=xc, yc=yc, re=3e-4, ns=4.0, Ie=priors.uniform(0.0, 20.0)
+        )
+        fit = fitting.fitter(img=img, mod=models.Model(sersic))
+        with pytest.warns(UserWarning, match="aliases"):
+            fit.run(method="optimizer")
+
     def test_failure_warns(self, simple_hdu, monkeypatch):
         """A failing check warns, and does not lose the fit."""
         fit = self._fit(simple_hdu, 0.01)

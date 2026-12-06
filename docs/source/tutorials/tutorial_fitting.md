@@ -330,7 +330,7 @@ socca fitter: 2 component(s), 7 free parameter(s)
 If the redshift of the source is known, `Model.set_cosmology` lets both outputs give the radius-like parameters (those with native unit `deg`, such as `rc`, `re` or `rt`, but not the centres `xc` and `yc`) also in proper kpc, at the angular-diameter distance of that redshift:
 
 ```python
->>> mod.set_cosmology(z=0.5)               # flat LambdaCDM, H0 = 70, Om0 = 0.3
+>>> mod.set_cosmology(z=0.5)               # current cosmology: at first flat LambdaCDM, H0 = 70, Om0 = 0.3
 >>> mod.set_cosmology("Planck18", z=0.5)   # or any astropy cosmology
 >>> fit.parameters()
 ...
