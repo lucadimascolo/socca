@@ -1004,8 +1004,9 @@ class TestSelfSimilar:
             assert other.cosmo.H0.value == 67.0
             np.testing.assert_array_equal(other.profile(r, **pars), out)
 
-    def test_ellipsoid(self, img):
+    def test_ellipsoid(self, img, monkeypatch):
         """A spherical Ellipsoid integrates its 3D pressure to the same y."""
+        monkeypatch.setattr(models.config.Profile, "core", 0.0)
         comp = models.SelfSimilar(xc=180.0, yc=45.0, M500=5e14, z=0.5)
         sphere = models.Ellipsoid(
             radial=models.SelfSimilar(M500=5e14, z=0.5), xc=180.0, yc=45.0
