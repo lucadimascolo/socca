@@ -19,6 +19,8 @@ class Profile:
     theta: float = 0.00
     e: float = 0.00
     cbox: float = 0.00
+    # radius (pixels) within which cusps (cbox 0) are added in Fourier space
+    core: float = 2.00
 
 
 @dataclass(frozen=True)

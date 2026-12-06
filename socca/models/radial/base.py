@@ -24,6 +24,72 @@ def _safe_power(x, p):
 
 _TRUNCATION = dict(rt="radius", wt="width")
 
+# nodes x = t^4 in [0, 1] of the core's Hankel transform, cusps absorbed
+_T, _W = np.polynomial.legendre.leggauss(96)
+_X, _DX = ((_T + 1.00) / 2.00) ** 4, ((_T + 1.00) / 2.00) ** 3 * 2.00 * _W
+
+
+def _j0(x):
+    """Bessel J0, to 5e-9 (Numerical Recipes, 6.5)."""
+    ax = jp.abs(x)
+    y = x * x
+    small = jp.polyval(
+        jp.array(
+            [
+                -184.9052456,
+                77392.33017,
+                -11214424.18,
+                651619640.7,
+                -13362590354.0,
+                57568490574.0,
+            ]
+        ),
+        y,
+    ) / jp.polyval(
+        jp.array(
+            [
+                1.00,
+                267.8532712,
+                59272.64853,
+                9494680.718,
+                1029532985.0,
+                57568490411.0,
+            ]
+        ),
+        y,
+    )
+    bx = jp.maximum(ax, 8.00)
+    z = 8.00 / bx
+    p = jp.polyval(
+        jp.array(
+            [
+                0.2093887211e-6,
+                -0.2073370639e-5,
+                0.2734510407e-4,
+                -0.1098628627e-2,
+                1.00,
+            ]
+        ),
+        z * z,
+    )
+    q = jp.polyval(
+        jp.array(
+            [
+                -0.934935152e-7,
+                0.7621095161e-6,
+                -0.6911147651e-5,
+                0.1430488765e-3,
+                -0.1562499995e-1,
+            ]
+        ),
+        z * z,
+    )
+    phase = bx - 0.785398164
+    big = jp.sqrt(0.636619772 / bx) * (
+        jp.cos(phase) * p - z * jp.sin(phase) * q
+    )
+    return jp.where(ax < 8.00, small, big)
+
 
 def _check_names(names):
     """Reject parameter names reserved for the truncation."""
@@ -95,6 +161,7 @@ class Profile(Component):
     _periods = {"theta": jp.pi}
     _scale_radius = None
     _scale_amp = None
+    _cusp = False
 
     def __init__(self, **kwargs):
         """
@@ -312,7 +379,14 @@ class Profile(Component):
         >>> model_map = beta.getmap(img, convolve=True)
         """
         kwarg = self._getpars(self._keymap())
-        return self._convolve(img, self._evaluate(img, **kwarg), convolve)
+        mgrid = self._evaluate(img, **kwarg)
+        if not self._core:
+            return self._convolve(img, mgrid, convolve)
+        core = self._core_fft(img, **kwarg)
+        if convolve and img.psf is not None:
+            mfft = img.fft.fft(mgrid) + core
+            return img.convolve.crop(mfft * img.convolve.psf_fft)
+        return self._convolve(img, mgrid + img.fft.ifft(core), convolve)
 
     def _keymap(self):
         """Map the keywords of _evaluate to parameter names."""
@@ -347,7 +421,67 @@ class Profile(Component):
         cbox = kwarg.pop("cbox")
 
         rgrid = self.getgrid(img.grid, xc, yc, theta, e, cbox)
+        if self._core:
+            rgrid = jp.maximum(
+                rgrid, self._core_frame(img, xc, yc, theta, e)[0]
+            )
         return jp.mean(_subprofile(self, rgrid, kwarg), axis=0)
+
+    @property
+    def _core(self):
+        """Whether the centre is added in Fourier space: a cusp, cbox fixed at 0."""
+        return (
+            self._cusp
+            and config.Profile.core > 0
+            and np.isscalar(self.cbox)
+            and self.cbox == 0
+        )
+
+    @staticmethod
+    def _core_frame(img, xc, yc, theta, e):
+        """
+        Core radius r0 (deg), and the map of pixel frequencies to r.
+
+        Returns r0, the matrix taking frequencies in cycles per pixel to
+        cycles per degree of the elliptical radius, and the area (deg^2)
+        of a pixel in that radius.
+        """
+        d = jp.deg2rad(yc)
+        jac = jax.jacfwd(
+            lambda v: jp.stack(
+                img.fft.world2pix(xc + v[0] / jp.cos(d), yc + v[1])
+            )
+        )(jp.zeros(2))
+        sint, cost = jp.sin(theta), jp.cos(theta)
+        rot = jp.array(
+            [[-sint, -cost], [cost / (1.00 - e), -sint / (1.00 - e)]]
+        )
+        m = rot @ jp.linalg.inv(jac)
+        area = jp.abs(jp.linalg.det(m))
+        r0 = config.Profile.core / jp.sqrt(jp.abs(jp.linalg.det(jac)))
+        return r0, jp.linalg.inv(m).T, area
+
+    def _core_fft(self, img, **kwarg):
+        """Spectrum of the excess of the profile over its value at r0, inside r0."""
+        xc, yc, theta, e = (kwarg.pop(k) for k in ("xc", "yc", "theta", "e"))
+        kwarg.pop("cbox")
+        r0, freq, area = self._core_frame(img, xc, yc, theta, e)
+
+        r = r0 * _X
+        prof = _subprofile(self, jp.append(r, r0), kwarg)
+        weight = (prof[:-1] - prof[-1]) * r * r0 * _DX
+
+        q = jp.hypot(*jp.einsum("ij,j...->i...", freq, jp.stack(img.fft.freq)))
+        # on a uniform grid of |q|, as the Hankel transform is radial
+        step = jp.max(q) / 511.00
+        grid = step * jp.arange(512)
+        hank = 2.00 * jp.pi * _j0(2.00 * jp.pi * grid[:, None] * r) @ weight
+        i = jp.clip(jp.floor(q / step).astype(int), 0, 510)
+        f = q / step - i
+        hank = (1.00 - f) * hank[i] + f * hank[i + 1]
+        # averaged over the pixel, as the map
+        box = jp.sinc(img.fft.freq[0]) * jp.sinc(img.fft.freq[1])
+        return hank / area * box * img.fft.shift(xc, yc)
 
     @staticmethod
     @partial(jax.jit, static_argnames=["grid"])

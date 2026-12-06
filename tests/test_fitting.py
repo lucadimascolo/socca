@@ -1691,8 +1691,9 @@ class TestLikelihoodWithPSF:
         return mod
 
     @pytest.mark.parametrize("shape", [(24, 31), (32, 32)])
-    def test_normal_matches_direct_convolution(self, shape):
+    def test_normal_matches_direct_convolution(self, shape, monkeypatch):
         """Masked, responded and exposed likelihood matches a reference."""
+        monkeypatch.setattr(models.config.Profile, "core", 0.0)
         from scipy.signal import fftconvolve
 
         rng = np.random.default_rng(3)
@@ -1952,3 +1953,28 @@ class TestMarginalModel:
         np.testing.assert_allclose(mraw, best, atol=1e-2 * np.max(best))
         with pytest.raises(ValueError, match="nsamples is 0"):
             fit.getmodel(usebest=False, nsamples=0)
+
+
+class TestAliasing:
+    """After a fit, the model grid is checked for aliasing."""
+
+    @staticmethod
+    def _fit(hdu, rs):
+        img = data.Image(hdu, noise=noise.Normal(sigma=0.1))
+        xc, yc = hdu.header["CRVAL1"], hdu.header["CRVAL2"]
+        gaussian = models.Gaussian(
+            xc=xc, yc=yc, rs=rs, Is=priors.uniform(0.0, 20.0)
+        )
+        fit = fitting.fitter(img=img, mod=models.Model(gaussian))
+        fit.run(method="optimizer")
+        return fit
+
+    def test_undersampled_warns(self, simple_hdu):
+        """A source narrower than a pixel aliases."""
+        with pytest.warns(UserWarning, match="aliases"):
+            self._fit(simple_hdu, 3e-4)
+
+    def test_resolved_is_quiet(self, simple_hdu, recwarn):
+        """A well-resolved source does not warn."""
+        self._fit(simple_hdu, 0.01)
+        assert not [w for w in recwarn if "aliases" in str(w.message)]

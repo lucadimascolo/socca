@@ -20,6 +20,7 @@ class Exponential(Profile):
     """
 
     _scale_radius = "rs"
+    _cusp = True
     _scale_amp = "Is"
 
     def __init__(self, **kwargs):

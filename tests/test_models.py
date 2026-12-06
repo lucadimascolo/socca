@@ -572,7 +572,7 @@ class TestPointPlacement:
         praw = np.asarray(point.getmap(img))
         np.testing.assert_allclose(mraw, sraw + praw, atol=1e-12)
 
-        smooth = np.asarray(img.convolve(sraw)) if psf else sraw
+        smooth = sersic.getmap(img, convolve=psf)
         np.testing.assert_allclose(
             msmo, smooth + point.getmap(img, convolve=psf), atol=1e-12
         )
@@ -1074,8 +1074,9 @@ class TestDisk:
         h = np.asarray(prof(z, zs=zs, **kw))
         assert float(jp.trapezoid(h, z)) == pytest.approx(1.0, rel=1e-4)
 
-    def test_face_on_disk_projects_onto_radial(self, simple_hdu):
+    def test_face_on_disk_projects_onto_radial(self, simple_hdu, monkeypatch):
         """A face-on disk has the surface brightness of its radial profile."""
+        monkeypatch.setattr(models.config.Profile, "core", 0.0)
         img = data.Image(simple_hdu)
         kw = dict(
             xc=simple_hdu.header["CRVAL1"],
@@ -3622,3 +3623,54 @@ class TestSubProfileChecks:
         prof.theta = priors.normal(0.0, 0.1)
         models.Model(prof)
         assert not [w for w in recwarn if "period" in str(w.message)]
+
+
+class TestCore:
+    """The centre of a cusp is added in Fourier space."""
+
+    @staticmethod
+    def _image(subgrid, rot):
+        c, s = np.cos(np.deg2rad(rot)), np.sin(np.deg2rad(rot))
+        header = fits.Header()
+        header["CRPIX1"] = header["CRPIX2"] = 32.5
+        header["CRVAL1"], header["CRVAL2"] = 150.0, 2.0
+        header["CTYPE1"], header["CTYPE2"] = "RA---TAN", "DEC--TAN"
+        header["CD1_1"], header["CD1_2"] = -1e-4 * c, 1e-4 * s
+        header["CD2_1"], header["CD2_2"] = 1e-4 * s, 1e-4 * c
+        img = data.Image(
+            fits.PrimaryHDU(np.zeros((64, 64)), header=header),
+            subgrid=subgrid,
+        )
+        k = np.arange(31) - 15.0
+        img.addpsf(np.exp(-(k[:, None] ** 2 + k**2) / 4.5))
+        return img
+
+    @pytest.mark.parametrize("rot", [0.0, 30.0])
+    def test_matches_fine_grid(self, rot, monkeypatch):
+        """At subgrid 1 the core term matches a fine grid; sampling does not."""
+        sersic = models.Sersic(
+            xc=150.00002, yc=2.00003, theta=0.6, e=0.4, re=2e-4, Ie=1.0, ns=4.0
+        )
+        ref = np.asarray(sersic.getmap(self._image(16, rot), convolve=True))
+        got = np.asarray(sersic.getmap(self._image(1, rot), convolve=True))
+        assert np.abs(got - ref).max() < 1e-2 * ref.max()
+        monkeypatch.setattr(models.config.Profile, "core", 0.0)
+        old = np.asarray(sersic.getmap(self._image(1, rot), convolve=True))
+        assert np.abs(old - ref).max() > 4e-2 * ref.max()
+
+    def test_model_matches_getmap(self):
+        """Model.getmodel adds the same core as the component's getmap."""
+        img = self._image(1, 0.0)
+        prof = models.gNFW(xc=150.0, yc=2.0, rc=3e-4, Ic=1.0, e=0.2)
+        smo = np.asarray(models.Model(prof).getmodel(img, [])[1])
+        np.testing.assert_allclose(
+            smo, prof.getmap(img, convolve=True), atol=1e-12
+        )
+
+    def test_free_cbox_warns(self):
+        """A cusp with a free cbox has no core term, and says so."""
+        prof = models.Sersic(xc=150.0, yc=2.0, re=2e-4, Ie=1.0)
+        prof.cbox = priors.uniform(-0.5, 0.5)
+        assert not prof._core
+        with pytest.warns(UserWarning, match="no core term"):
+            models.Model(prof)

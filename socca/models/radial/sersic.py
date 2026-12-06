@@ -45,6 +45,7 @@ class Sersic(Profile):
     """
 
     _scale_radius = "re"
+    _cusp = True
     _scale_amp = "Ie"
 
     def __init__(self, **kwargs):

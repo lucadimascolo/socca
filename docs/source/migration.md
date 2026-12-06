@@ -66,6 +66,7 @@ The sub-profiles are now evaluated on absolute distances from the bridge axes, s
 - `nautilus` warns when it stops at `n_like_max` or `timeout` before converging.
 - `pinits='random'` in the optimizer draws from `seed` instead of NumPy's global random state.
 - The bundled gNFW emulator is retrained (on the fixed quadrature, about 25 times more accurate) and stored as plain weights (`gnfw.npz`) that load without `flax`; custom checkpoints of the old emulator (7 inputs) no longer load.
+- `Sersic`, `Exponential` and `gNFW` with `cbox` fixed at 0 add the excess of their centre over its value 2 pixels out in Fourier space, instead of sampling it: maps of cuspy profiles change near the centre, by up to tens of % of the peak at subgrid 1. After a fit, a warning says if the model changes by more than $\chi^2 = 1$ with one more sub-pixel.
 - `getmodel(usebest=False)` (and `plot.comparison(usebest=False)`) takes the median of the models of `nsamples=100` posterior draws, not of every sample.
 - A `Disk` drops the `e` and `cbox` of its radial profile, which it never used. Its `losdepth` must be finite, and `losbins` must be an integer of at least 2.
 - `Disk.getgrid` takes the line-of-sight nodes `z` instead of `losdepth` and `losbins`, and `Ellipsoid.getgrid` returns the line-of-sight geometry `(rmin, a)`.

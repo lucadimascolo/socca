@@ -434,6 +434,18 @@ class Model:
         except Exception:
             prof.id, self.components, self._prefix, self._positive = old
             raise
+        if (
+            isinstance(prof, Profile)
+            and prof._cusp
+            and config.Profile.core > 0
+            and not prof._core
+        ):
+            warnings.warn(
+                f"{prefix}: a cusp with cbox not fixed at 0 has no core "
+                "term: its centre is sampled, not integrated, and it is left "
+                "out of the aliasing check.",
+                stacklevel=_outside(),
+            )
 
     def _legacy(self, par):
         """Return a lambda tie with jax.numpy available as jp."""
@@ -1021,24 +1033,34 @@ class Model:
 
         comp_ = self._comp_filter(component)
 
+        def response(kwarg):
+            xpts, ypts = img.fft.world2pix(kwarg["xc"], kwarg["yc"])
+            return jax.scipy.ndimage.map_coordinates(
+                img.response,
+                [jp.array([ypts]), jp.array([xpts])],
+                order=1,
+                mode="nearest",
+            )[0]
+
+        haspts = False
         for nc in comp_:
-            kwarg = self.components[nc]._build_kwargs(pars, self._prefix[nc])
-            mone = self.components[nc]._evaluate(img, **kwarg)
+            comp = self.components[nc]
+            kwarg = comp._build_kwargs(pars, self._prefix[nc])
+            mone = comp._evaluate(img, **kwarg)
 
             if self.positive[nc] and self.type[nc] != "Point":
                 mneg = jp.where(mone < 0.00, 1.00, mneg)
 
+            if isinstance(comp, Profile) and comp._core:
+                core = comp._core_fft(img, **kwarg)
+                mpts += core * response(kwarg) if doresp else core
+                haspts = True
+
             if self.type[nc] == "Point":
                 if doresp:
-                    xpts, ypts = img.fft.world2pix(kwarg["xc"], kwarg["yc"])
-                    mone *= jax.scipy.ndimage.map_coordinates(
-                        img.response,
-                        [jp.array([ypts]), jp.array([xpts])],
-                        order=1,
-                        mode="nearest",
-                    )[0]
-
+                    mone *= response(kwarg)
                 mpts += mone.copy()
+                haspts = True
 
             elif self.type[nc] == "Background":
                 mbkg += mone.copy()
@@ -1047,8 +1069,6 @@ class Model:
                 mraw += mone.copy()
 
             del mone
-
-        haspts = any(self.type[nc] == "Point" for nc in comp_)
 
         msmo = mraw.copy()
 

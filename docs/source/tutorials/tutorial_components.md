@@ -478,6 +478,12 @@ cbox       [] : 0.0000E+00 | Projected boxiness
 scale [image] : None       | Scaling factor
 ```
 
+### Pixel sampling and cusps
+
+A profile is evaluated at `subgrid` x `subgrid` points per pixel and averaged (`Image(..., subgrid=1)` by default). A cuspy centre is not sampled well this way, so for `Sersic`, `Exponential` and `gNFW` the profile is held at its value at `r0` (2 pixels, `socca.models.config.Profile.core`) inside `r0`, and the excess is added exactly, in Fourier space, before the PSF convolution. This needs `cbox` fixed at 0: with a free `cbox` the centre is sampled, and adding the component warns. Set `config.Profile.core = 0` to turn the core term off.
+
+After a fit, the model at the result is computed again with one more sub-pixel per side. If it changes by more than $\chi^2 = 1$, a warning says that the grid aliases: the fit is then biased, and should be run again with a larger `subgrid`.
+
 ## Disk with finite thickness
 The `Disk` class implements a three-dimensional model for describing the emission from disk galaxies, including their finite thickness and inclination effects, particularly relevant when modeling edge-on systems. This is achieved by modeling the disk component by combining a radial surface brightness profile with a vertical structure model. The radial profile $s(r)$ describes the distribution of light in the disk plane, while a vertical profile $h(r,z)$ accounts for the thickness and inclination of the disk along the line of sight. The overall surface brightness distribution is obtained by integrating the three-dimensional model along the line of sight:
 

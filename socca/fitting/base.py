@@ -9,6 +9,8 @@ import numpyro.distributions
 
 from ..models.base import _REFIT, _support_bounds, _whole_periods
 from ..models.base import _format_value
+from ..models.radial import Profile
+from ..data import WCSgrid
 from ..plotting import Plotter
 
 import inspect
@@ -533,6 +535,68 @@ class fitter:
             **self._noise_args,
         )
         self.logz_data = self.logz_data.sum()
+        self._check_subgrid()
+
+    @root_only
+    def _check_subgrid(self):
+        """
+        Warn if the model grid aliases at the fit.
+
+        The model is computed again with one more sub-pixel per side; a
+        change of chi^2 > 1 warns. Cusps without the core term are left out.
+        """
+        comps = [
+            c
+            for c in self.mod.components
+            if not (isinstance(c, Profile) and c._cusp and not c._core)
+        ]
+        if not comps:
+            return
+        sub = self.img.subgrid + 1
+        if 80 * sub**2 * self.img.data.size > 2**32:
+            warnings.warn(
+                f"The model grid is not checked for aliasing (subgrid {sub} "
+                "would need over 4 GB)."
+            )
+            return
+        if self.method == "optimizer":
+            p = self.results.parameters
+        else:
+            p = self.getquantiles([0.50])[:, 0]
+
+        grid, models = self.img.grid, []
+        try:
+            for g in (grid, WCSgrid(self.img.hdu, subgrid=sub)):
+                self.img.grid = g
+                models.append(
+                    self.mod._getmodel(
+                        self.img, p, self._doresp, self._doexp, comps
+                    )[:2]
+                )
+        finally:
+            self.img.grid = grid
+        (r0, s0), (r1, s1) = models
+        xr, xs, _, _ = self._getmodel(p)
+
+        def loglike(dr, ds):
+            local = {
+                "xr": self._masked(xr + dr),
+                "xs": self._masked(xs + ds),
+            }
+            args = [local[key] for key in self.pdfkwarg]
+            return jp.sum(self._noise_pure(*args, **self._noise_args))
+
+        # -2 x the second difference: d^T C^-1 d for a Gaussian likelihood
+        dr, ds = r1 - r0, s1 - s0
+        chi2 = float(
+            2.00 * loglike(0.00, 0.00) - loglike(dr, ds) - loglike(-dr, -ds)
+        )
+        if chi2 > 1.00:
+            warnings.warn(
+                f"At the fit, the model changes by chi^2 = {chi2:.3g} with "
+                f"subgrid {sub}: the model grid aliases, which biases the "
+                "fit. Run it again with a larger subgrid of the Image."
+            )
 
     #   Compute standard Bayesian Model Selection estimators
     #   --------------------------------------------------------

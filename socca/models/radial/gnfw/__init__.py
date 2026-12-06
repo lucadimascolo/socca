@@ -73,6 +73,7 @@ class gNFW(Profile):
     """
 
     _scale_radius = "rc"
+    _cusp = True
     _scale_amp = "Ic"
 
     def __init__(self, **kwargs):
