@@ -12,5 +12,6 @@ priors
 fitting/index
 pool/index
 plotting
+cosmology
 utils
 ```

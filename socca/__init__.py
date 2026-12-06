@@ -25,6 +25,7 @@ try:
 except PackageNotFoundError:
     __version__ = "unknown"
 
+from . import cosmology
 from . import data
 from . import priors
 from . import noise
@@ -35,6 +36,7 @@ from . import utils
 from .fitting import fitter, load
 
 __all__ = [
+    "cosmology",
     "data",
     "priors",
     "noise",

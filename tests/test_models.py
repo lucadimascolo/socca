@@ -734,6 +734,46 @@ class TestZoo:
         assert "Background" in captured.out
 
 
+class TestCosmology:
+    """Model.set_cosmology and the conversion of radii to kpc."""
+
+    def test_default_and_names(self):
+        """None gives the default, a name an astropy built-in."""
+        import socca.cosmology as cosmology
+
+        mod = models.Model(_beta())
+        assert mod.cosmo is cosmology.DEFAULT and mod.z is None
+        mod.set_cosmology("Planck18", z=0.3)
+        assert mod.cosmo.name == "Planck18" and mod.z == 0.3
+        with pytest.raises(KeyError, match="Unknown cosmology"):
+            mod.set_cosmology("Planck00")
+
+    def test_kpc(self):
+        """Radii convert at D_A(z), in declared units; centres do not."""
+        beta = _beta()
+        beta.set_units(rc="arcsec")
+        mod = models.Model(beta)
+        assert mod._kpc("comp_00_rc") is None
+        mod.set_cosmology(z=0.5)
+        scale = mod.cosmo.kpc_proper_per_arcmin(0.5).value / 60.0
+        assert np.isclose(mod._kpc("comp_00_rc"), scale, rtol=1e-12)
+        for key in ("comp_00_xc", "comp_00_theta", "comp_00_Ic"):
+            assert mod._kpc(key) is None
+        disk = models.Model(_disk())
+        disk.set_cosmology(z=0.5)
+        assert np.isclose(disk._kpc("comp_00_radial.re"), 3600 * scale)
+        assert disk._kpc("comp_00_radial.xc") is None
+
+    def test_old_pickle(self):
+        """A model pickled before set_cosmology loads with the default."""
+        mod = models.Model(_beta())
+        state = mod.__dict__.copy()
+        del state["cosmo"], state["z"]
+        loaded = models.Model.__new__(models.Model)
+        loaded.__setstate__(state)
+        assert loaded.z is None and loaded._kpc("comp_00_rc") is None
+
+
 class TestgNFW:
     """Tests for gNFW profile."""
 

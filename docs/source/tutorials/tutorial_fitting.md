@@ -325,6 +325,20 @@ socca fitter: 2 component(s), 7 free parameter(s)
   ...
 ```
 
+#### Physical units
+
+If the redshift of the source is known, `Model.set_cosmology` lets both outputs give the radius-like parameters (those with native unit `deg`, such as `rc`, `re` or `rt`, but not the centres `xc` and `yc`) also in proper kpc, at the angular-diameter distance of that redshift:
+
+```python
+>>> mod.set_cosmology(z=0.5)               # flat LambdaCDM, H0 = 70, Om0 = 0.3
+>>> mod.set_cosmology("Planck18", z=0.5)   # or any astropy cosmology
+>>> fit.parameters()
+...
+re    :  4.1755E-04 [+3.3501E-06/-3.2982E-06] (9.1753E+00 +7.36E-02/-7.25E-02 kpc)
+```
+
+The fitted values themselves are unchanged.
+
 The underlying quantiles can also be retrieved directly via `fit.getquantiles()`, which returns an array of shape `(n_free_parameters, n_quantiles)` and dispatches to the same circular-aware logic per parameter:
 
 ```python

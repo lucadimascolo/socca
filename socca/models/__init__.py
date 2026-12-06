@@ -3,13 +3,14 @@ import inspect
 import types
 import warnings
 
+import astropy.units as au
 import jax
 import jax.numpy as jp
 import numpy as np
 
 import numpyro.distributions
 
-
+from .. import cosmology
 from ..priors import _TIED, _BoundTo, _Function
 from . import config
 from .base import (
@@ -298,6 +299,8 @@ class Model:
         self._positive = ()
         self._lambdas = {}
         self._warned = set()
+        self.cosmo = cosmology.DEFAULT
+        self.z = None
 
         if prof is not None:
             self._addcomponent(prof, positive)
@@ -306,6 +309,8 @@ class Model:
         """Restore a pickled model, refusing those saved by socca 1.4.0."""
         if "_prefix" not in state:
             raise _too_old("model")
+        state.setdefault("cosmo", cosmology.DEFAULT)
+        state.setdefault("z", None)
         self.__dict__.update(state)
         for key in ("components", "_prefix", "_positive"):
             self.__dict__[key] = tuple(self.__dict__[key])
@@ -446,6 +451,53 @@ class Model:
                 "out of the aliasing check.",
                 stacklevel=_outside(),
             )
+        for sub in self._cosmic([prof]):
+            sub.cosmo = self.cosmo
+
+    @staticmethod
+    def _cosmic(comps):
+        """Return the components and sub-profiles with a cosmology (SelfSimilar)."""
+        return [
+            sub
+            for comp in comps
+            for sub in [comp, *getattr(comp, "_namespaces", {}).values()]
+            if hasattr(sub, "cosmo")
+        ]
+
+    def set_cosmology(self, cosmo=None, z=None):
+        """
+        Set the cosmology of the model and, optionally, its redshift.
+
+        Components with a cosmology (SelfSimilar) take it. With a redshift,
+        ``print(fit)`` and ``fit.parameters()`` also give the radius-like
+        parameters (native unit deg, centres excepted) in proper kpc, at
+        the angular-diameter distance of z.
+
+        Parameters
+        ----------
+        cosmo : astropy.cosmology.Cosmology or str, optional
+            A cosmology, or the name of an astropy built-in one
+            (``"Planck18"``). Default is ``socca.cosmology.DEFAULT``, a flat
+            LambdaCDM with H0 = 70 and Om0 = 0.3.
+        z : float, optional
+            Redshift of the model. Default is None: no physical units.
+        """
+        self.cosmo = cosmology.get(cosmo)
+        self.z = z
+        for sub in self._cosmic(self.components):
+            sub.cosmo = self.cosmo
+
+    def _kpc(self, key):
+        """Return proper kpc per declared unit of a radius-like parameter, or None."""
+        if self.z is None:
+            return None
+        nc = self._owner[self.params.index(key)]
+        name = key[len(self._prefix[nc]) + 1 :]
+        native = self.components[nc].units.get(name)
+        if native != "deg" or name.split(".")[-1] in ("xc", "yc"):
+            return None
+        da = self.cosmo.angular_diameter_distance(self.z).to_value(au.kpc)
+        return (1.00 * au.Unit(self.units[key])).to_value(au.rad) * da
 
     def _legacy(self, par):
         """Return a lambda tie with jax.numpy available as jp."""

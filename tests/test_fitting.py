@@ -1852,6 +1852,26 @@ class TestRepr:
         p50, upper, _ = fit._intervals()[0]
         assert f"{p50:.4E} +{upper:.2E}/-" in text
 
+    def test_kpc(self, simple_hdu, capsys):
+        """With a model redshift, radii are also given in kpc."""
+        hdu = simple_hdu
+        img = data.Image(hdu, noise=noise.Normal(sigma=0.1))
+        comp = models.Gaussian(xc=180.0, yc=45.0, Is=1.0)
+        comp.rs = priors.uniform(1.0, 30.0)
+        comp.set_units(rs="arcsec")
+        mod = models.Model(comp)
+        fit = fitting.fitter(img, mod)
+        fit.method = "nautilus"
+        fit.samples = np.random.default_rng(0).normal(10.0, 1.0, (400, 1))
+        fit.weights = np.ones(400)
+        assert "kpc" not in repr(fit)
+        mod.set_cosmology(z=0.5)
+        p50, upper, lower = fit._intervals()[0]
+        kpc = p50 * mod._kpc("comp_00_rs")
+        assert f"{p50:.4E} +{upper:.2E}/-{lower:.2E} ({kpc:.4E} +" in repr(fit)
+        fit.parameters()
+        assert f"({kpc:.4E} +" in capsys.readouterr().out
+
 
 class TestCorner:
     """corner(show=False) and corner_compare."""

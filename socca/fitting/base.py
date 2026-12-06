@@ -1064,6 +1064,18 @@ class fitter:
             out.append((p50, upper, lower))
         return out
 
+    def _kpc(self, label, value, upper=None, lower=None):
+        """Format a radius-like result in proper kpc at the model redshift, or ''."""
+        factor = self.mod._kpc(label)
+        if factor is None:
+            return ""
+        if upper is None:
+            return f" ({value * factor:.4E} kpc)"
+        return (
+            f" ({value * factor:.4E} "
+            f"+{upper * factor:.2E}/-{lower * factor:.2E} kpc)"
+        )
+
     def __repr__(self):
         """Table of the parameters, their priors and the last results."""
         results = getattr(self, "results", None)
@@ -1074,7 +1086,7 @@ class fitter:
             status = "converged" if results.success else "not converged"
             head = f"optimizer, best of {len(optima)} start(s), {status}"
             values = {
-                label: f"{value:.4E}"
+                label: f"{value:.4E}" + self._kpc(label, value)
                 for label, value in zip(self.labels, results.parameters)
             }
         elif samples is not None:
@@ -1085,6 +1097,7 @@ class fitter:
                 head += f", log Z = {float(self.logz):.2f}"
             values = {
                 label: f"{p50:.4E} +{upper:.2E}/-{lower:.2E}"
+                + self._kpc(label, p50, upper, lower)
                 for label, (p50, upper, lower) in zip(
                     self.labels, self._intervals()
                 )
@@ -1130,7 +1143,8 @@ class fitter:
             param : best-fit [+upper/-lower]
 
         where upper = 84th percentile - median and lower = median - 16th
-        percentile.
+        percentile. With a model redshift (``Model.set_cosmology``), radius-like
+        parameters are followed by their values in proper kpc.
 
         Notes
         -----
@@ -1162,14 +1176,18 @@ class fitter:
             max_len = max(len(p[1]) for p in params)
 
             for pi, param in params:
+                label = self.labels[pi]
                 if self.method == "optimizer":
+                    value = self.results.parameters[pi]
                     print(
-                        f"{param:<{max_len}} : {self.results.parameters[pi]:11.4E}"
+                        f"{param:<{max_len}} : {value:11.4E}"
+                        + self._kpc(label, value)
                     )
                 else:
                     p50, upper, lower = intervals[pi]
                     print(
                         f"{param:<{max_len}} : {p50:11.4E} [+{upper:10.4E}/-{lower:10.4E}]"
+                        + self._kpc(label, p50, upper, lower)
                     )
 
 
