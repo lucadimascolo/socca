@@ -13,7 +13,16 @@ An image can be loaded by passing a FITS file (or an equivalent object) to `Imag
 >>> img = Image("path/to/your/image.fits")
 ```
 
-The input image can be alternatively provided as a filename pointing to a FITS file or a FITS `hdu` object. If a FITS file contains multiple HDUs, the first HDU is loaded by default. A different HDU can be selected using the `img_idx` keyword.
+The input image can be alternatively provided as a filename (a string or a `pathlib.Path`) pointing to a FITS file or a FITS `hdu` object. If a FITS file contains multiple HDUs, the first HDU is loaded by default. A different HDU can be selected using the `img_idx` keyword; selecting a table HDU raises an error.
+
+Without a FITS file at hand, e.g. to generate model maps, `WCSgrid.from_center` builds a zero-filled HDU and its coordinate grid from a sky position, a pixel size (in degrees) and a map shape `(ny, nx)`:
+
+```python
+>>> from astropy.coordinates import SkyCoord
+>>> from socca.data import WCSgrid
+>>> hdu, grid = WCSgrid.from_center(SkyCoord(150.0, 2.0, unit="deg"), 1.0 / 3600, (128, 128))
+>>> img = Image(hdu)
+```
 
 ```{important}
 Since **``socca``** relies on WCS information for coordinate transformations, the input image is expected to contain a header with valid WCS information.

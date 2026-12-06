@@ -1,5 +1,7 @@
 """Helper utilities for image loading and array operations."""
 
+import os
+
 import jax.numpy as jp
 import numpy as np
 from astropy.io import fits
@@ -92,12 +94,13 @@ def _img_loader(img, idx=0, first=False):
 
     Parameters
     ----------
-    img : fits.PrimaryHDU, fits.ImageHDU, fits.HDUList, or str
+    img : fits.PrimaryHDU, fits.ImageHDU, fits.HDUList, str or os.PathLike
         Input image to load. Can be:
 
         - fits.PrimaryHDU or fits.ImageHDU: Returned directly
         - fits.HDUList: HDU at index `idx` is extracted
-        - str: Path to FITS file, opened and HDU at index `idx` extracted
+        - str or os.PathLike: Path to FITS file, opened and HDU at index
+          `idx` extracted
     idx : int, optional
         Index of the HDU to extract from HDUList or FITS file.
         Default is 0 (primary HDU).
@@ -113,12 +116,16 @@ def _img_loader(img, idx=0, first=False):
     Raises
     ------
     ValueError
-        If `img` is not a recognized type (HDU, HDUList, or string path),
-        or if the primary HDU is empty and `first` is False.
+        If `img` is not a recognized type (HDU, HDUList, or path), if it
+        is a table HDU, or if the primary HDU is empty and `first` is False.
     """
-    if isinstance(img, (fits.ImageHDU, fits.PrimaryHDU)):
+    if isinstance(img, (fits.ImageHDU, fits.PrimaryHDU, fits.CompImageHDU)):
         return img
-    if isinstance(img, str):
+    if isinstance(img, (fits.BinTableHDU, fits.TableHDU)):
+        raise ValueError(
+            f"HDU {img.name!r} is a {type(img).__name__}, not an image."
+        )
+    if isinstance(img, (str, os.PathLike)):
         with fits.open(img, memmap=False) as hdul:
             return _img_loader(hdul, idx, first).copy()
     if isinstance(img, fits.hdu.hdulist.HDUList):
@@ -135,8 +142,8 @@ def _img_loader(img, idx=0, first=False):
                 f"The primary HDU is empty: pass the index of the HDU to use "
                 f"({names or 'no image HDU has data'})."
             )
-        return img[idx]
-    raise ValueError("img must be an ImageHDU or a string")
+        return _img_loader(img[idx])
+    raise ValueError("img must be an image HDU, an HDUList or a filename")
 
 
 # Reduce axes to 2D

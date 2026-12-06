@@ -1,10 +1,12 @@
 """Tests for socca.data module."""
 
+import pathlib
 import warnings
 
 import jax.numpy as jp
 import numpy as np
 import pytest
+from astropy.coordinates import SkyCoord
 from astropy.io import fits
 from astropy.wcs import WCS
 
@@ -39,6 +41,36 @@ class TestWCSgrid:
         grid = data.WCSgrid(simple_hdu, subgrid=1)
         assert grid.x.shape[0] == 1
         assert grid.y.shape[0] == 1
+
+
+class TestWCSgridFromCenter:
+    """Tests for WCSgrid.from_center."""
+
+    def test_shape_and_center(self):
+        """Test map shape and that the centre lands on CRVAL."""
+        center = SkyCoord(150.0, 2.0, unit="deg")
+        hdu, grid = data.WCSgrid.from_center(center, 1.0e-3, (30, 41))
+        assert hdu.data.shape == (30, 41)
+        assert grid.x.shape == (1, 30, 41)
+        ra, dec = WCS(hdu.header).all_pix2world(20.5, 15.0, 0)
+        assert np.isclose(ra, 150.0) and np.isclose(dec, 2.0)
+        assert np.isclose(hdu.header["CDELT1"], -1.0e-3)
+
+    def test_square_and_subgrid(self):
+        """Test an int shape gives a square map, and subgrid layers."""
+        center = SkyCoord(0.0, 0.0, unit="deg", frame="galactic")
+        hdu, grid = data.WCSgrid.from_center(center, 1.0e-3, 16, subgrid=2)
+        assert hdu.data.shape == (16, 16)
+        assert grid.x.shape == (4, 16, 16)
+        assert np.isclose(hdu.header["CRVAL1"], center.icrs.ra.deg)
+
+    def test_image_from_hdu(self):
+        """Test that the HDU builds an Image with the same grid."""
+        center = SkyCoord(150.0, 2.0, unit="deg")
+        hdu, grid = data.WCSgrid.from_center(center, 1.0e-3, (30, 41))
+        img = data.Image(hdu)
+        assert np.allclose(img.grid.x, grid.x)
+        assert np.allclose(img.grid.y, grid.y)
 
 
 class TestWCSgridGetmesh:
@@ -384,6 +416,22 @@ class TestImage:
         img = data.Image(temp_fits_file)
         assert img.data is not None
         assert img.hdu is not None
+
+    def test_initialization_from_path(self, temp_fits_file):
+        """Test Image initialization from a pathlib.Path."""
+        img = data.Image(pathlib.Path(temp_fits_file))
+        assert np.allclose(img.data, data.Image(temp_fits_file).data)
+
+    def test_table_hdu_raises(self, simple_hdu, tmp_path):
+        """Test that selecting a table HDU raises a clear error."""
+        table = fits.BinTableHDU.from_columns(
+            [fits.Column(name="a", format="D", array=np.zeros(3))],
+            name="CAT",
+        )
+        path = tmp_path / "table.fits"
+        fits.HDUList([simple_hdu, table]).writeto(path)
+        with pytest.raises(ValueError, match="'CAT' is a BinTableHDU"):
+            data.Image(path, img_idx=1)
 
     def test_data_is_jax_array(self, simple_hdu):
         """Test that data is converted to JAX array."""

@@ -1,5 +1,7 @@
 """Tests for socca.utils module."""
 
+import pathlib
+
 import numpy as np
 import pytest
 from astropy.io import fits
@@ -69,6 +71,22 @@ class TestImgLoader:
         hdu = _img_loader(str(path))
         assert opened[0]._file.closed
         np.testing.assert_array_equal(hdu.data, simple_hdu.data)
+
+    def test_load_from_path(self, temp_fits_file):
+        """Test loading from a pathlib.Path."""
+        result = _img_loader(pathlib.Path(temp_fits_file))
+        assert np.allclose(result.data, _img_loader(temp_fits_file).data)
+
+    def test_table_hdu_raises_error(self, simple_hdu):
+        """Test that a table HDU raises a ValueError naming it."""
+        table = fits.BinTableHDU.from_columns(
+            [fits.Column(name="a", format="D", array=np.zeros(3))],
+            name="CAT",
+        )
+        with pytest.raises(ValueError, match="'CAT' is a BinTableHDU"):
+            _img_loader(fits.HDUList([simple_hdu, table]), idx=1)
+        with pytest.raises(ValueError, match="'CAT' is a BinTableHDU"):
+            _img_loader(table)
 
     def test_invalid_input_raises_error(self):
         """Test that invalid input raises ValueError."""

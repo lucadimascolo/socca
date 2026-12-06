@@ -400,6 +400,44 @@ class WCSgrid:
                 "modelled."
             )
 
+    @classmethod
+    def from_center(cls, center, cdelt, shape, subgrid=1, projection="TAN"):
+        """
+        Build a blank HDU and its grid about a sky position.
+
+        Parameters
+        ----------
+        center : astropy.coordinates.SkyCoord
+            Sky position of the map centre.
+        cdelt : float
+            Pixel size, in degrees.
+        shape : int or tuple of int
+            Map shape ``(ny, nx)``; an int gives a square map.
+        subgrid : int, optional
+            Subgrid factor for sub-pixel sampling (default is 1).
+        projection : str, optional
+            WCS projection code (default is ``"TAN"``).
+
+        Returns
+        -------
+        hdu : fits.PrimaryHDU
+            Zero-filled HDU carrying the WCS, usable as `Image` input.
+        grid : WCSgrid
+            Coordinate grid of `hdu`.
+        """
+        ny, nx = np.broadcast_to(shape, 2)
+        center = center.icrs
+
+        wcs = WCS(naxis=2)
+        wcs.wcs.crpix = [1.00 + 0.50 * nx, 1.00 + 0.50 * ny]
+        wcs.wcs.cdelt = [-abs(cdelt), abs(cdelt)]
+        wcs.wcs.crval = [center.ra.deg, center.dec.deg]
+        wcs.wcs.ctype = [f"RA---{projection}", f"DEC--{projection}"]
+        wcs.wcs.radesys = "ICRS"
+
+        hdu = fits.PrimaryHDU(data=np.zeros((ny, nx)), header=wcs.to_header())
+        return hdu, cls(hdu, subgrid)
+
     @staticmethod
     def getmesh(hdu=None, wcs=None, header=None, dx=0.0, dy=0.0):
         """
