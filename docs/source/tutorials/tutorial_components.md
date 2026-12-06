@@ -156,6 +156,12 @@ Ic  [image] : None       | Characteristic surface brightness
 
 The projection is computed by numerical integration, with `quadrature="fixed"` (default, a Gauss-Legendre rule accurate to about $10^{-10}$) or `quadrature="adaptive"` (adaptive Gauss-Kronrod quadrature to the relative tolerance `eps`, default $10^{-8}$, about 10 times slower), or with a pre-trained emulator (`emulator=True`, or the path of custom weights, `.npz`, or of a training checkpoint, which needs the `flax` version that saved it), which takes precedence over `quadrature`. The bundled emulator needs no extra package. It is accurate to about $3\times10^{-4}$ of `Ic`, and 0.5% in its gradients, for realistic slopes ($0.7 \le \alpha \le 2.5$, $3 \le \beta \le 6$, $0 \le \gamma \le 0.8$); at large $\alpha$ with $\beta$ near 2, and along $\gamma = -5$, its errors grow to about $10^{-2}$ of `Ic` and 10% in the gradients, and below $10^{-3}$ of the peak it is accurate to a few percent only. A warning is raised when a slope, or its prior, leaves the training domain ($0.05 \le \alpha \le 10$, $2 \le \beta \le 10$, $-5 \le \gamma \le 0.999$).
 
+The default slopes are those of a published pressure profile, chosen with `family` and `flavor` (by default `"A10"` and `"upp"`, the universal profile of [Arnaud et al. 2010](https://ui.adsabs.harvard.edu/abs/2010A%26A...517A..92A/abstract)); `gNFW.families()` lists them (see `SelfSimilar` below), and slopes given explicitly override them. Flavors whose slopes scale with mass and redshift raise an error unless every scaled slope is given: use `SelfSimilar` for them.
+
+```python
+>>> comp = gNFW(family="P13", flavor="cc")   # alpha, beta, gamma = 0.76, 6.58, 0.31
+```
+
 The numerical settings `quadrature`, `eps`, `rz` (grid of dimensionless radii: its first and last values and its size), `interpolate` (whether to use that grid) and `emulator` (`True`, a checkpoint path, or `None`/`False`) can also be changed after construction, which recompiles the profile; `rz` is stored read-only, so assign a new grid rather than editing it in place. Inside a `Disk` or an `Ellipsoid`, a `gNFW` contributes its 3D density instead, and none of these settings is used.
 
 #### SelfSimilar
@@ -188,7 +194,7 @@ beta     [] : 5.4905E+00 | Outer slope
 gamma    [] : 3.0810E-01 | Inner slope
 ```
 
-`family` and `flavor` select a published profile, which sets the defaults of `P0`, `c500` and the slopes, and the scaling of $P_{500}$ (and, for some flavors, of the slopes) with $M_{500}$ and $z$. `SelfSimilar.families()` lists them with their references; they are defined in `socca.models.config.SelfSimilar`. All parameters can be fitted, and `set_units` takes masses in other units (e.g. `comp.set_units(M500="1e14 Msun")`). Inside an `Ellipsoid`, a `SelfSimilar` contributes its 3D pressure, so that a triaxial cluster gives its Compton $y$.
+`family` and `flavor` select a published profile, which sets the defaults of `P0`, `c500` and the slopes, and the scaling of $P_{500}$ (and, for some flavors, of the slopes) with $M_{500}$ and $z$. `SelfSimilar.families()` (the same as `gNFW.families()`) lists them with their references; they are defined in `socca.models.config.SelfSimilar`. All parameters can be fitted, and `set_units` takes masses in other units (e.g. `comp.set_units(M500="1e14 Msun")`). Inside an `Ellipsoid`, a `SelfSimilar` contributes its 3D pressure, so that a triaxial cluster gives its Compton $y$.
 
 
 #### Power

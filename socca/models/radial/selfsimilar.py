@@ -9,7 +9,7 @@ import numpyro.distributions
 
 from ... import cosmology
 from .. import config
-from .gnfw import gNFW
+from .gnfw import _flavor, gNFW
 from .gnfw.model import getzero
 
 __all__ = ["SelfSimilar"]
@@ -21,7 +21,7 @@ class SelfSimilar(gNFW):
 
     P(r) = P0 P500 p(c500 r / R500), p the gNFW shape, with P500 and its
     scaling per family in ``config.SelfSimilar.families``
-    (``SelfSimilar.families()`` lists them). The map is the Compton y,
+    (``gNFW.families()`` lists them). The map is the Compton y,
     sigma_T / (m_e c^2) times the projected pressure, so the image must be
     in units of y. M500 [Msun], z, P0, c500 and the slopes are parameters;
     the cosmology is that of the model (see ``Model.set_cosmology``). E(z)
@@ -32,7 +32,7 @@ class SelfSimilar(gNFW):
     Parameters
     ----------
     family : str, optional
-        A family of ``SelfSimilar.families()``. Default is
+        A family of ``gNFW.families()``. Default is
         ``config.SelfSimilar.family``.
     flavor : str, optional
         A flavor of that family. Default is ``config.SelfSimilar.flavor``.
@@ -43,35 +43,9 @@ class SelfSimilar(gNFW):
     _scale_radius = None
     _scale_amp = None
 
-    @classmethod
-    def families(cls):
-        """Print the available families and flavors, their parameters and references."""
-        for family, entry in config.SelfSimilar.families.items():
-            print(f"{family}  {entry['reference']}")
-            flavors = entry["flavors"]
-            keys = list(dict.fromkeys(k for v in flavors.values() for k in v))
-            print(f"       {'flavor':8s}" + "".join(f"{k:>8s}" for k in keys))
-            for flavor, v in flavors.items():
-                print(
-                    f"       {flavor:8s}"
-                    + "".join(
-                        f"{v[k]:8.5g}" if k in v else 8 * " " for k in keys
-                    )
-                )
-
     def __init__(self, family=None, flavor=None, **kwargs):
         cfg = config.SelfSimilar
-        family = cfg.family if family is None else family
-        flavor = cfg.flavor if flavor is None else flavor
-        if family not in cfg.families:
-            raise ValueError(
-                f"Unknown family {family!r}: see SelfSimilar.families()."
-            )
-        if flavor not in cfg.families[family]["flavors"]:
-            raise ValueError(
-                f"Unknown flavor {flavor!r} for {family}: see "
-                "SelfSimilar.families()."
-            )
+        family, flavor, values = _flavor(family, flavor)
         p500 = cfg.families[family].get("p500", "electron")
         if p500.lower() not in ("electron", "gas"):
             raise ValueError(
@@ -82,14 +56,12 @@ class SelfSimilar(gNFW):
             raise ValueError(
                 f"Unknown norm {norm!r} for {family}: use 'centre' or 'R500'."
             )
-        values = cfg.families[family]["flavors"][flavor]
         slopes = {k: values[k] for k in ("alpha", "beta", "gamma")}
-        super().__init__(**{**slopes, **kwargs})
+        super().__init__(family, flavor, **{**slopes, **kwargs})
         self.removeparameter("rc")
         self.removeparameter("Ic")
 
         self._initialized = False
-        self.family, self.flavor = family, flavor
         self._scaling, self._values = cfg.families[family], values
         self._cosmo = cosmology.DEFAULT
         self.z = kwargs.get("z", cfg.z)

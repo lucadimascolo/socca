@@ -40,9 +40,6 @@ class gNFW:
 
     rc: float = None
     Ic: float = None
-    alpha: float = 1.0510e00
-    beta: float = 5.4905e00
-    gamma: float = 3.0810e-01
 
 
 # G17 P0 from A10's fb = 0.175 to the simulation's, and to P500 at H0 = 70.4

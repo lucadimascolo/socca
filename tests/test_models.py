@@ -884,6 +884,20 @@ class TestgNFW:
         assert gnfw._emulator_model is None
         assert copy.deepcopy(gnfw)._emulator_model is None
 
+    def test_family_and_flavor(self):
+        """The slopes default to those of a flavor; explicit ones override."""
+        assert (models.gNFW().alpha, models.gNFW().gamma) == (1.0510, 0.3081)
+        gnfw = models.gNFW("P13", "cc", beta=6.0)
+        assert (gnfw.family, gnfw.flavor) == ("P13", "cc")
+        assert (gnfw.alpha, gnfw.beta, gnfw.gamma) == (0.76, 6.0, 0.31)
+        with pytest.raises(ValueError, match="please use SelfSimilar"):
+            models.gNFW("G17", "ext", beta=4.77)
+        assert models.gNFW("G17", "ext", beta=4.8, gamma=0.5).alpha == 1.33
+        with pytest.raises(ValueError, match="Unknown flavor"):
+            models.gNFW("A10", "ncc")
+        twin = pickle.loads(pickle.dumps(gnfw))
+        assert (twin.family, twin.flavor, twin.beta) == ("P13", "cc", 6.0)
+
     def test_initialization(self):
         """Test gNFW profile initialization."""
         gnfw = models.gNFW(

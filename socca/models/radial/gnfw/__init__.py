@@ -12,6 +12,20 @@ from .model import bounds, getzero, integral
 __all__ = ["gNFW"]
 
 
+def _flavor(family=None, flavor=None):
+    """Check a family and flavor, and return them with their parameters."""
+    cfg = config.SelfSimilar
+    family = cfg.family if family is None else family
+    flavor = cfg.flavor if flavor is None else flavor
+    if family not in cfg.families:
+        raise ValueError(f"Unknown family {family!r}: see gNFW.families().")
+    if flavor not in cfg.families[family]["flavors"]:
+        raise ValueError(
+            f"Unknown flavor {flavor!r} for {family}: see gNFW.families()."
+        )
+    return family, flavor, cfg.families[family]["flavors"][flavor]
+
+
 class gNFW(Profile):
     """
     Generalized Navarro-Frenk-White (gNFW) profile.
@@ -30,6 +44,11 @@ class gNFW(Profile):
 
     Parameters
     ----------
+    family : str, optional
+        A family of ``gNFW.families()``, whose slopes are the defaults of
+        alpha, beta and gamma. Default is ``config.SelfSimilar.family``.
+    flavor : str, optional
+        A flavor of that family. Default is ``config.SelfSimilar.flavor``.
     emulator : bool or str or None, optional
         Controls whether to use the MLP emulator instead of numerical
         integration. Pass ``True`` to use the bundled pre-trained model,
@@ -76,13 +95,39 @@ class gNFW(Profile):
     _cusp = True
     _scale_amp = "Ic"
 
-    def __init__(self, **kwargs):
+    @classmethod
+    def families(cls):
+        """Print the available families and flavors, their parameters and references."""
+        for family, entry in config.SelfSimilar.families.items():
+            print(f"{family}  {entry['reference']}")
+            flavors = entry["flavors"]
+            keys = list(dict.fromkeys(k for v in flavors.values() for k in v))
+            print(f"       {'flavor':8s}" + "".join(f"{k:>8s}" for k in keys))
+            for flavor, v in flavors.items():
+                print(
+                    f"       {flavor:8s}"
+                    + "".join(
+                        f"{v[k]:8.5g}" if k in v else 8 * " " for k in keys
+                    )
+                )
+
+    def __init__(self, family=None, flavor=None, **kwargs):
         super().__init__(**kwargs)
         self.rc = kwargs.get("rc", config.gNFW.rc)
         self.Ic = kwargs.get("Ic", config.gNFW.Ic)
-        self.alpha = kwargs.get("alpha", config.gNFW.alpha)
-        self.beta = kwargs.get("beta", config.gNFW.beta)
-        self.gamma = kwargs.get("gamma", config.gNFW.gamma)
+
+        self.family, self.flavor, values = _flavor(family, flavor)
+        if any(
+            k not in kwargs and any(f"{k[0]}{x}" in values for x in "mez")
+            for k in ("alpha", "beta", "gamma")
+        ):
+            raise ValueError(
+                f"The slopes of {self.family} {self.flavor} scale with M500 "
+                "and z: to use this model, please use SelfSimilar."
+            )
+        self.alpha = kwargs.get("alpha", values["alpha"])
+        self.beta = kwargs.get("beta", values["beta"])
+        self.gamma = kwargs.get("gamma", values["gamma"])
 
         self.rz = kwargs.get("rz", np.logspace(-7, 2, 1000))
         self.interpolate = kwargs.get("interpolate", True)
@@ -289,6 +334,8 @@ class gNFW(Profile):
         """Restore state and rebuild profile from current source."""
         state.setdefault("_quadrature", "fixed")
         state.setdefault("_eps", 1.00e-08)
+        state.setdefault("family", None)
+        state.setdefault("flavor", None)
         super().__setstate__(state)
         rz = np.array(self.rz)
         rz.flags.writeable = False  # unpickled arrays are writable again

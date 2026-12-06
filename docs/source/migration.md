@@ -62,6 +62,7 @@ The sub-profiles are now evaluated on absolute distances from the bridge axes, s
 
 ## Other changes
 
+- `config.gNFW` no longer has `alpha`, `beta` and `gamma`: the default slopes of a `gNFW` are those of its `family` and `flavor` (A10 `upp` by default, the same values as before).
 - `ncores` raises a `ValueError` under MPI, where it was ignored; `ncores=1` runs in the main process instead of a one-worker pool.
 - `nautilus` warns when it stops at `n_like_max` or `timeout` before converging.
 - `pinits='random'` in the optimizer draws from `seed` instead of NumPy's global random state.
