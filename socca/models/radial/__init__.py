@@ -6,6 +6,7 @@ from .sersic import Sersic
 from .gaussian import Gaussian
 from .beta import Beta
 from .gnfw import gNFW
+from .selfsimilar import SelfSimilar
 from .power import Power
 from .exponential import (
     Exponential,
@@ -24,6 +25,7 @@ __all__ = [
     "Gaussian",
     "Beta",
     "gNFW",
+    "SelfSimilar",
     "Power",
     "Exponential",
     "PolyExponential",

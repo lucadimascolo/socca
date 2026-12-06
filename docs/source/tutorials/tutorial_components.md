@@ -10,6 +10,7 @@ Radial models
 =============
 Beta
 gNFW
+SelfSimilar
 Power
 TopHat
 Sersic
@@ -156,6 +157,38 @@ Ic  [image] : None       | Characteristic surface brightness
 The projection is computed by numerical integration, with `quadrature="fixed"` (default, a Gauss-Legendre rule accurate to about $10^{-10}$) or `quadrature="adaptive"` (adaptive Gauss-Kronrod quadrature to the relative tolerance `eps`, default $10^{-8}$, about 10 times slower), or with a pre-trained emulator (`emulator=True`, or the path of custom weights, `.npz`, or of a training checkpoint, which needs the `flax` version that saved it), which takes precedence over `quadrature`. The bundled emulator needs no extra package. It is accurate to about $3\times10^{-4}$ of `Ic`, and 0.5% in its gradients, for realistic slopes ($0.7 \le \alpha \le 2.5$, $3 \le \beta \le 6$, $0 \le \gamma \le 0.8$); at large $\alpha$ with $\beta$ near 2, and along $\gamma = -5$, its errors grow to about $10^{-2}$ of `Ic` and 10% in the gradients, and below $10^{-3}$ of the peak it is accurate to a few percent only. A warning is raised when a slope, or its prior, leaves the training domain ($0.05 \le \alpha \le 10$, $2 \le \beta \le 10$, $-5 \le \gamma \le 0.999$).
 
 The numerical settings `quadrature`, `eps`, `rz` (grid of dimensionless radii: its first and last values and its size), `interpolate` (whether to use that grid) and `emulator` (`True`, a checkpoint path, or `None`/`False`) can also be changed after construction, which recompiles the profile; `rz` is stored read-only, so assign a new grid rather than editing it in place. Inside a `Disk` or an `Ellipsoid`, a `gNFW` contributes its 3D density instead, and none of these settings is used.
+
+#### SelfSimilar
+The `SelfSimilar` class is a `gNFW` pressure profile set by the mass $M_{500}$ (in $M_\odot$) and the redshift $z$ of a galaxy cluster, as in [Arnaud et al. (2010)](https://ui.adsabs.harvard.edu/abs/2010A%26A...517A..92A/abstract):
+
+$$
+P(r) = P_0\,P_{500}(M_{500}, z)\;p\!\left(\frac{c_{500}\,r}{R_{500}}\right),
+$$
+
+with $p$ the gNFW shape and $P_{500}$ the self-similar pressure at $R_{500}$. The map is the Compton $y$, $\sigma_T/(m_e c^2)$ times the pressure integrated along the line of sight, so the image must be in units of $y$. The scale radius $r_s = R_{500}/c_{500}$ is converted to an angle with the angular-diameter distance at $z$, in the cosmology of the model (see `Model.set_cosmology`; by default a flat $\Lambda$CDM with $H_0 = 70$ and $\Omega_m = 0.3$). `rc` and `Ic` are replaced by `M500`, `z`, `P0` and `c500`:
+
+```python
+>>> from socca.models import SelfSimilar
+>>> comp = SelfSimilar(family="A10", flavor="upp")
+>>> comp.parameters()
+
+SelfSimilar
+===========
+xc    [deg] : None       | Right ascension of centroid
+yc    [deg] : None       | Declination of centroid
+theta [rad] : 0.0000E+00 | Position angle (east from north)
+e        [] : 0.0000E+00 | Projected ellipticity (1 - axis ratio)
+cbox     [] : 0.0000E+00 | Projected boxiness
+M500 [Msun] : None       | Mass within R500
+z        [] : None       | Redshift
+P0       [] : 8.4030E+00 | Pressure normalisation, in units of P500
+c500     [] : 1.1770E+00 | Concentration, R500 / rs
+alpha    [] : 1.0510E+00 | Intermediate slope
+beta     [] : 5.4905E+00 | Outer slope
+gamma    [] : 3.0810E-01 | Inner slope
+```
+
+`family` and `flavor` select a published profile, which sets the defaults of `P0`, `c500` and the slopes, and the scaling of $P_{500}$ (and, for some flavors, of the slopes) with $M_{500}$ and $z$. `SelfSimilar.families()` lists them with their references; they are defined in `socca.models.config.SelfSimilar`. All parameters can be fitted, and `set_units` takes masses in other units (e.g. `comp.set_units(M500="1e14 Msun")`). Inside an `Ellipsoid`, a `SelfSimilar` contributes its 3D pressure, so that a triaxial cluster gives its Compton $y$.
 
 
 #### Power
@@ -654,7 +687,7 @@ losdepth    [deg] : INF        | Maximum ellipsoidal radius for integration
 losbins        [] : 1.2800E+02 | Number of nodes for line-of-sight integration
 ```
 
-Along any line of sight, $m^2 = a\,(l - l_0)^2 + m_{\mathrm{min}}^2$, with $a$ set by the orientation, so the integral is the Abel projection of the density at $m_{\mathrm{min}}$, divided by $\sqrt{a}$. **``socca``** tabulates this projection once per evaluation, with `losbins` Gauss-Legendre nodes, so the cost hardly depends on the image size. A `TopHat` uses its exact projection instead. Truncated profiles, whose edges the table would smooth, are integrated along each pixel's line of sight, split exactly at the truncation: this is accurate, but about twice as slow as a `Disk` (four to five times for gradients). A `gNFW` contributes its 3D density, as in a `Disk`.
+Along any line of sight, $m^2 = a\,(l - l_0)^2 + m_{\mathrm{min}}^2$, with $a$ set by the orientation, so the integral is the Abel projection of the density at $m_{\mathrm{min}}$, divided by $\sqrt{a}$. **``socca``** tabulates this projection once per evaluation, with `losbins` Gauss-Legendre nodes, so the cost hardly depends on the image size. A `TopHat` uses its exact projection instead. Truncated profiles, whose edges the table would smooth, are integrated along each pixel's line of sight, split exactly at the truncation: this is accurate, but about twice as slow as a `Disk` (four to five times for gradients). A `gNFW` contributes its 3D density, as in a `Disk`, and a `SelfSimilar` its 3D pressure.
 
 Unlike `Disk`, whose parameters are split across `radial` and `vertical` sub-components, `Ellipsoid` only delegates the brightness-shape parameters (e.g. `re`, `Ie`, `ns` for the default `Sersic` profile) to its `radial` sub-component, which can be any radial profile. Position, orientation, both ellipticities, inclination, rotation, and the line-of-sight integration hyperparameters (`xc`, `yc`, `theta`, `e`, `eratio`, `inc`, `rot`, `losdepth`, `losbins`) live directly on `Ellipsoid` itself:
 

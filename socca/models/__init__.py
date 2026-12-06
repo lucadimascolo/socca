@@ -36,6 +36,7 @@ from .radial import (
     Gaussian,
     Beta,
     gNFW,
+    SelfSimilar,
     Power,
     TopHat,
     Exponential,
@@ -54,6 +55,7 @@ __all__ = [
     "CustomProfile",
     "Beta",
     "gNFW",
+    "SelfSimilar",
     "Power",
     "TopHat",
     "Sersic",
@@ -93,6 +95,7 @@ def zoo():
 
     - Beta: Beta profile (power-law density)
     - gNFW: Generalized Navarro-Frenk-White profile
+    - SelfSimilar: gNFW Compton y of a cluster of mass M500 at redshift z
     - Power: Power-law profile
     - TopHat: Uniform top-hat profile
     - Sersic: Sersic profile for elliptical galaxies
@@ -117,6 +120,7 @@ def zoo():
     =============
     Beta
     gNFW
+    SelfSimilar
     Power
     TopHat
     Sersic
@@ -150,6 +154,7 @@ def zoo():
     models = [
         "Beta",
         "gNFW",
+        "SelfSimilar",
         "Power",
         "TopHat",
         "Sersic",

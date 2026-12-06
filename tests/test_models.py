@@ -727,6 +727,7 @@ class TestZoo:
         captured = capsys.readouterr()
         assert "Beta" in captured.out
         assert "gNFW" in captured.out
+        assert "SelfSimilar" in captured.out
         assert "Power" in captured.out
         assert "TopHat" in captured.out
         assert "Sersic" in captured.out
@@ -893,6 +894,111 @@ class TestgNFW:
         assert gnfw.alpha == 1.0
         assert gnfw.beta == 3.0
         assert gnfw.gamma == 1.0
+
+
+class TestSelfSimilar:
+    """Tests for the SelfSimilar profile."""
+
+    def test_compton_y(self):
+        """The map is the Compton y of an independent line-of-sight quadrature."""
+        import astropy.constants as const
+        import astropy.units as u
+        from scipy.integrate import quad
+
+        import socca.cosmology as cosmology
+
+        M500, z = 5e14, 0.5
+        P0, c500, a, b, g = 8.403, 1.177, 1.0510, 5.4905, 0.3081
+        cosmo = cosmology.DEFAULT
+        rhoc = cosmo.critical_density(z)
+        R500 = (3 * M500 * u.Msun / (4 * np.pi * 500 * rhoc)) ** (1 / 3)
+        # A10 eq. 5 with fb = 0.175, mu = 0.59, mue = 1.14, and f(M)
+        P500 = 250 * 0.175 * 0.59 / 1.14 * const.G * rhoc * M500 * u.Msun
+        P500 = P500 / R500 * (M500 / 3e14) ** 0.12
+        rs = (R500 / c500).to(u.Mpc)
+        DA = cosmo.angular_diameter_distance(z).to(u.Mpc)
+        norm = const.sigma_T / (const.m_e * const.c**2) * P0 * P500 * rs
+        norm = norm.to(u.dimensionless_unscaled).value
+
+        def p(x):
+            return x**-g * (1 + x**a) ** ((g - b) / a)
+
+        R = np.array([1e-3, 0.05, 0.2, 0.5, 1.0, 2.0]) * u.Mpc
+        y = [
+            2 * norm * quad(lambda l: p(np.hypot(x, l)), 0, np.inf)[0]
+            for x in (R / rs).value
+        ]
+        comp = models.SelfSimilar()
+        theta = np.rad2deg((R / DA).value)
+        pars = dict(M500=M500, z=z, P0=P0, c500=c500, alpha=a, beta=b)
+        out = comp.profile(theta, gamma=g, **pars)
+        np.testing.assert_allclose(out, y, rtol=1e-6)
+        # A10 eq. 13: P500 = 1.65e-3 E(z)^8/3 (M500 / 3e14)^(2/3 + 0.12)
+        P13 = (
+            1.65e-3
+            * cosmo.efunc(z) ** (8 / 3)
+            * (M500 / 3e14) ** (2 / 3 + 0.12)
+        )
+        ratio = P13 / P500.to_value(u.keV / u.cm**3)
+        np.testing.assert_allclose(ratio, 1.0, rtol=1e-3)
+
+    def test_parameters(self):
+        """M500, z, P0 and c500 replace rc and Ic; flavors set the defaults."""
+        comp = models.SelfSimilar("P13", "cc")
+        assert "rc" not in comp.units and "Ic" not in comp.units
+        assert comp.units["M500"] == "Msun"
+        assert (comp.P0, comp.c500, comp.beta) == (11.82, 0.60, 6.58)
+        with pytest.raises(TypeError, match="no options"):
+            models.SelfSimilar(rc=0.01)
+        with pytest.raises(ValueError, match="Unknown family"):
+            models.SelfSimilar("X99")
+        with pytest.raises(ValueError, match="Unknown flavor"):
+            models.SelfSimilar("A10", "ncc")
+
+    def test_families(self, capsys):
+        """families() lists every family with its reference."""
+        models.SelfSimilar.families()
+        out = capsys.readouterr().out
+        for family, entry in models.config.SelfSimilar.families.items():
+            assert f"{family}  {entry['reference']}" in out
+
+    def test_cosmology(self, img):
+        """The cosmology is the model's; a fitter notices a change."""
+        import socca
+        from astropy.cosmology import FlatLambdaCDM
+
+        comp = models.SelfSimilar(xc=180.0, yc=45.0, M500=5e14, z=0.5)
+        comp.P0 = priors.uniform(1.0, 10.0)
+        mod = models.Model()
+        mod.set_cosmology("Planck18")
+        mod.addcomponent(comp)
+        assert comp.cosmo is mod.cosmo
+        r = np.array([0.0, 0.01])
+        pars = dict(M500=5e14, z=0.5, P0=8.0, c500=1.2)
+        pars.update(alpha=1.05, beta=5.5, gamma=0.3)
+        before = np.asarray(comp.profile(r, **pars))
+        fit = socca.fitter(img, mod)
+        mod.set_cosmology()
+        assert comp.cosmo is socca.cosmology.DEFAULT
+        assert not np.allclose(comp.profile(r, **pars), before)
+        with pytest.raises(ValueError, match="model changed"):
+            fit._checkmodel()
+        twin = copy.copy(comp)
+        twin.cosmo = FlatLambdaCDM(H0=67.0, Om0=0.3)
+        out = np.asarray(twin.profile(r, **pars))
+        for other in (copy.copy(twin), pickle.loads(pickle.dumps(twin))):
+            assert other.cosmo.H0.value == 67.0
+            np.testing.assert_array_equal(other.profile(r, **pars), out)
+
+    def test_ellipsoid(self, img):
+        """A spherical Ellipsoid integrates its 3D pressure to the same y."""
+        comp = models.SelfSimilar(xc=180.0, yc=45.0, M500=5e14, z=0.5)
+        sphere = models.Ellipsoid(
+            radial=models.SelfSimilar(M500=5e14, z=0.5), xc=180.0, yc=45.0
+        )
+        np.testing.assert_allclose(
+            sphere.getmap(img), comp.getmap(img), rtol=1e-4
+        )
 
 
 class TestPower:

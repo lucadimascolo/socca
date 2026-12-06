@@ -365,11 +365,8 @@ def _strip(sub, keys):
 
 def _subkeys(prof, prefix=None):
     """Keyword names of a profile, truncation included, optionally prefixed."""
-    keys = [
-        key
-        for key in inspect.signature(prof.profile).parameters
-        if key not in ["r", "z"]
-    ]
+    # the first argument is the coordinate, r or z
+    keys = list(inspect.signature(prof.profile).parameters)[1:]
     if getattr(prof, "truncation", None) is not None:
         keys += ["rt", "wt"]
     if prefix is None:
@@ -1028,7 +1025,7 @@ class Component(metaclass=_Options):
                 "to remove it."
             )
         self._initialized = False
-        delattr(self, name)
+        delattr(self, f"_{name}" if f"_{name}" in self.__dict__ else name)
         self._initialized = True
         self.units.pop(name, None)
         self._input_units.pop(name, None)

@@ -26,6 +26,7 @@ from socca.models import (
     PolyExponential,
     PolyExpoRefact,
     Power,
+    SelfSimilar,
     Sersic,
     SimpleBridge,
     TopHat,
@@ -72,6 +73,17 @@ PROFILES = [
     ),
     ("TopHat", TopHat.profile, dict(Ic=1.0), {}),
     (
+        "SelfSimilar",
+        SelfSimilar().profile,
+        dict(M500=5e14, z=0.5, P0=8.4, c500=1.2),
+        dict(
+            alpha=[0.3, 1.05, 3.0],
+            beta=[3.5, 5.5, 10.0],
+            gamma=[-1.0, 0.3, 1.0],
+            z=[0.01, 0.5, 3.0],
+        ),
+    ),
+    (
         "HyperSecantHeight",
         HyperSecantHeight.profile,
         {},
@@ -87,9 +99,7 @@ GNFW = dict(alpha=[0.1, 1.05, 10.0], beta=[2.0, 10.0], gamma=[-1.0, 1.0, 2.4])
 
 def _kwargs(fun, base):
     """Fill in the scale parameters of fun's signature."""
-    keys = [
-        k for k in inspect.signature(fun).parameters if k not in ("r", "z")
-    ]
+    keys = list(inspect.signature(fun).parameters)[1:]
     return {k: base.get(k, SCALES.get(k)) for k in keys}
 
 
@@ -179,6 +189,15 @@ def _gnfw2d():
     return comp, dict(xc=180.0, yc=45.0, alpha=3.0, beta=5.0, gamma=0.8)
 
 
+def _selfsimilar():
+    comp = SelfSimilar(M500=_uniform(5e14), z=_uniform(0.5))
+    comp.P0, comp.c500 = _uniform(8.4), _uniform(1.2)
+    comp.theta, comp.e = _uniform(0.3), _uniform(0.3)
+    _center(comp)
+    values = dict(xc=180.0, yc=45.0, M500=5e14, z=0.5, P0=8.4, c500=1.2)
+    return comp, dict(values, theta=0.3, e=0.3)
+
+
 def _disk(inc):
     def build():
         radial = Sersic(re=_uniform(S0), Ie=_uniform(1.0), ns=_uniform(2.0))
@@ -228,6 +247,7 @@ COMPONENTS = [
     ("Sersic2D", _sersic2d),
     ("Beta2D", _beta2d),
     ("gNFW2D", _gnfw2d),
+    ("SelfSimilar", _selfsimilar),
     ("Disk face-on", _disk(0.0)),
     ("Disk inclined", _disk(1.0)),
     ("Disk edge-on", _disk(np.pi / 2)),
