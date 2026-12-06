@@ -746,8 +746,24 @@ class TestCosmology:
         assert mod.cosmo is cosmology.DEFAULT and mod.z is None
         mod.set_cosmology("Planck18", z=0.3)
         assert mod.cosmo.name == "Planck18" and mod.z == 0.3
-        with pytest.raises(KeyError, match="Unknown cosmology"):
+        with pytest.raises(ValueError, match="Unknown cosmology"):
             mod.set_cosmology("Planck00")
+        for z in (-0.1, np.inf, priors.uniform(0.0, 1.0)):
+            with pytest.raises(ValueError, match="finite number"):
+                mod.set_cosmology(z=z)
+
+    def test_keeps_what_is_not_given(self):
+        """An argument not given is kept; None resets it."""
+        import socca.cosmology as cosmology
+
+        mod = models.Model(_beta())
+        mod.set_cosmology("Planck18")
+        mod.set_cosmology(z=0.3)
+        assert mod.cosmo.name == "Planck18" and mod.z == 0.3
+        mod.set_cosmology("WMAP9")
+        assert mod.cosmo.name == "WMAP9" and mod.z == 0.3
+        mod.set_cosmology(None, None)
+        assert mod.cosmo is cosmology.DEFAULT and mod.z is None
 
     def test_kpc(self):
         """Radii convert at D_A(z), in declared units; centres do not."""
@@ -1002,7 +1018,9 @@ class TestSelfSimilar:
         pars.update(alpha=1.05, beta=5.5, gamma=0.3)
         before = np.asarray(comp.profile(r, **pars))
         fit = socca.fitter(img, mod)
-        mod.set_cosmology()
+        mod.set_cosmology(z=0.5)
+        fit._checkmodel()
+        mod.set_cosmology(None)
         assert comp.cosmo is socca.cosmology.DEFAULT
         assert not np.allclose(comp.profile(r, **pars), before)
         with pytest.raises(ValueError, match="model changed"):

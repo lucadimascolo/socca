@@ -228,6 +228,9 @@ def _snapshot(value):
     return value
 
 
+_KEEP = object()  # set_cosmology: argument not given
+
+
 class Model:
     """
     Composite model container for combining multiple profile components.
@@ -469,7 +472,7 @@ class Model:
             if hasattr(sub, "cosmo")
         ]
 
-    def set_cosmology(self, cosmo=None, z=None):
+    def set_cosmology(self, cosmo=_KEEP, z=_KEEP):
         """
         Set the cosmology of the model and, optionally, its redshift.
 
@@ -480,15 +483,26 @@ class Model:
 
         Parameters
         ----------
-        cosmo : astropy.cosmology.Cosmology or str, optional
+        cosmo : astropy.cosmology.Cosmology or str or None, optional
             A cosmology, or the name of an astropy built-in one
-            (``"Planck18"``). Default is ``socca.cosmology.DEFAULT``, a flat
-            LambdaCDM with H0 = 70 and Om0 = 0.3.
-        z : float, optional
-            Redshift of the model. Default is None: no physical units.
+            (``"Planck18"``); None is ``socca.cosmology.DEFAULT``, a flat
+            LambdaCDM with H0 = 70 and Om0 = 0.3, which a model starts
+            with. Default keeps the current one.
+        z : float or None, optional
+            Redshift of the model; None gives no physical units, as a model
+            starts with. Default keeps the current one.
         """
-        self.cosmo = cosmology.get(cosmo)
-        self.z = z
+        if z is not _KEEP and z is not None:
+            try:
+                z = float(z)
+            except (TypeError, ValueError):
+                z = np.nan
+            if not z >= 0 or np.isinf(z):
+                raise ValueError("z must be a finite number >= 0.")
+        if cosmo is not _KEEP:
+            self.cosmo = cosmology.get(cosmo)
+        if z is not _KEEP:
+            self.z = z
         for sub in self._cosmic(self.components):
             sub.cosmo = self.cosmo
 

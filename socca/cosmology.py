@@ -18,7 +18,7 @@ def get(cosmo):
         return DEFAULT
     if isinstance(cosmo, str):
         if cosmo not in cosmology.available:
-            raise KeyError(
+            raise ValueError(
                 f"Unknown cosmology {cosmo!r}; astropy has {cosmology.available}."
             )
         return getattr(cosmology, cosmo)
