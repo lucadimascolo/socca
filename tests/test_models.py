@@ -895,6 +895,7 @@ class TestgNFW:
         assert models.gNFW("G17", "ext", beta=4.8, gamma=0.5).alpha == 1.33
         with pytest.raises(ValueError, match="Unknown flavor"):
             models.gNFW("A10", "ncc")
+        assert models.gNFW("G19").flavor == "all"
         twin = pickle.loads(pickle.dumps(gnfw))
         assert (twin.family, twin.flavor, twin.beta) == ("P13", "cc", 6.0)
 
@@ -968,6 +969,15 @@ class TestSelfSimilar:
             models.SelfSimilar("X99")
         with pytest.raises(ValueError, match="Unknown flavor"):
             models.SelfSimilar("A10", "ncc")
+
+    def test_family_alone(self):
+        """A family without a flavor takes its first one, if not the default."""
+        for family, entry in models.config.SelfSimilar.families.items():
+            flavor = models.SelfSimilar(family=family).flavor
+            if "upp" in entry["flavors"]:
+                assert flavor == "upp"
+            else:
+                assert flavor == next(iter(entry["flavors"]))
 
     def test_families(self, capsys):
         """families() lists every family with its reference."""

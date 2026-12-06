@@ -35,7 +35,8 @@ class SelfSimilar(gNFW):
         A family of ``gNFW.families()``. Default is
         ``config.SelfSimilar.family``.
     flavor : str, optional
-        A flavor of that family. Default is ``config.SelfSimilar.flavor``.
+        A flavor of that family. Default is ``config.SelfSimilar.flavor``
+        if the family has it, else its first flavor.
     **kwargs
         Parameters and the numerical settings of gNFW.
     """

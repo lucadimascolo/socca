@@ -16,9 +16,11 @@ def _flavor(family=None, flavor=None):
     """Check a family and flavor, and return them with their parameters."""
     cfg = config.SelfSimilar
     family = cfg.family if family is None else family
-    flavor = cfg.flavor if flavor is None else flavor
     if family not in cfg.families:
         raise ValueError(f"Unknown family {family!r}: see gNFW.families().")
+    if flavor is None:
+        flavors = cfg.families[family]["flavors"]
+        flavor = cfg.flavor if cfg.flavor in flavors else next(iter(flavors))
     if flavor not in cfg.families[family]["flavors"]:
         raise ValueError(
             f"Unknown flavor {flavor!r} for {family}: see gNFW.families()."
@@ -48,7 +50,8 @@ class gNFW(Profile):
         A family of ``gNFW.families()``, whose slopes are the defaults of
         alpha, beta and gamma. Default is ``config.SelfSimilar.family``.
     flavor : str, optional
-        A flavor of that family. Default is ``config.SelfSimilar.flavor``.
+        A flavor of that family. Default is ``config.SelfSimilar.flavor``
+        if the family has it, else its first flavor.
     emulator : bool or str or None, optional
         Controls whether to use the MLP emulator instead of numerical
         integration. Pass ``True`` to use the bundled pre-trained model,
