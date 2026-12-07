@@ -276,18 +276,18 @@ Finally, for a quick summary of the best-fit parameters and their uncertainties,
 Best-fit parameters
 ========================================
 
-comp_00
--------
-xc :  2.0000E+01 [+9.4877E-07/-9.6246E-07]
-yc : -1.0000E+01 [+8.6032E-07/-8.3115E-07]
-Ic :  9.8960E+00 [+4.2454E-01/-4.2952E-01]
+Point (comp_00)
+---------------
+xc :  2.0000E+01 [+9.6727E-07/-9.2454E-07]
+yc : -1.0000E+01 [+8.6265E-07/-8.5936E-07]
+Ic :  9.9261E+00 [+4.2269E-01/-4.2848E-01]
 
-comp_01
--------
-theta :  8.7960E-01 [+5.3261E-03/-5.2986E-03]
-e     :  5.9568E-01 [+4.3743E-03/-4.5214E-03]
-re    :  4.1541E-04 [+3.8318E-06/-3.7940E-06]
-Ie    :  2.9910E-01 [+3.5399E-03/-3.3804E-03]
+Sersic (comp_01)
+----------------
+theta :  8.7962E-01 [+5.3618E-03/-5.2604E-03]
+e     :  5.9569E-01 [+4.4477E-03/-4.4339E-03]
+re    :  4.1546E-04 [+3.8632E-06/-3.8108E-06]
+Ie    :  2.9914E-01 [+3.5421E-03/-3.3065E-03]
 ```
 
 The output shows the weighted median (50th percentile) as the best-fit value for each parameter of the combined model, along with the associated uncertainties derived from the 16th and 84th percentiles.

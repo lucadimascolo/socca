@@ -298,18 +298,18 @@ For a quick summary of the inferred parameters, the `parameters()` method prints
 Best-fit parameters
 ========================================
 
-comp_00
--------
-xc :  2.0000E+01 [+8.1399E-07/-8.0507E-07]
-yc : -1.0000E+01 [+7.4631E-07/-7.2487E-07]
-Ic :  9.7130E+00 [+3.5537E-01/-3.6794E-01]
+Point (comp_00)
+---------------
+xc :  2.0000E+01 [+9.6727E-07/-9.2454E-07]
+yc : -1.0000E+01 [+8.6265E-07/-8.5936E-07]
+Ic :  9.9261E+00 [+4.2269E-01/-4.2848E-01]
 
-comp_01
--------
-theta :  8.7389E-01 [+4.4078E-03/-4.2317E-03]
-e     :  6.0286E-01 [+3.7462E-03/-3.6892E-03]
-re    :  4.1755E-04 [+3.3501E-06/-3.2982E-06]
-Ie    :  3.0145E-01 [+2.9658E-03/-2.9120E-03]
+Sersic (comp_01)
+----------------
+theta :  8.7962E-01 [+5.3618E-03/-5.2604E-03]
+e     :  5.9569E-01 [+4.4477E-03/-4.4339E-03]
+re    :  4.1546E-04 [+3.8632E-06/-3.8108E-06]
+Ie    :  2.9914E-01 [+3.5421E-03/-3.3065E-03]
 ```
 
 Both median value and uncertainties for each parameter are computed from the weighted posterior samples stored in `fit.samples` and `fit.weights`. For {ref}`periodic parameters <periodic-parameters>` (listed in `fit.periodic`), whose prior spans whole periods, these are computed with a circular-aware quantile that recenters the samples on their circular mean before taking quantiles, so a posterior straddling the wrap boundary (e.g. clustered around `theta = 0` &equiv; `theta = pi`) is still summarized correctly instead of spuriously spanning most of the period. The values are reported within the prior's range, `[low, low + period)`: with a `uniform(-pi/2, pi/2)` prior on `theta`, a posterior around 0 has a median near 0, not near `pi`.
@@ -319,9 +319,9 @@ Both median value and uncertainties for each parameter are computed from the wei
 ```python
 >>> print(fit)
 socca fitter: 2 component(s), 7 free parameter(s)
-  results: nautilus, 13400 samples, ESS 10032, log Z = 166.85
-  parameter            prior                       value
-  comp_00_xc [deg]     Uniform [19.999, 20.001]    2.0000E+01 +8.14E-07/-8.05E-07
+  results: nautilus, 15800 samples, ESS 10029, log Z = 29283.30
+  parameter            prior                     value
+  comp_00_xc [deg]     Uniform [19.997, 20.003]  2.0000E+01 +9.67E-07/-9.25E-07
   ...
 ```
 
@@ -334,7 +334,7 @@ If the redshift of the source is known, `Model.set_cosmology` lets both outputs 
 >>> mod.set_cosmology("Planck18", z=0.5)   # or any astropy cosmology
 >>> fit.parameters()
 ...
-re    :  4.1755E-04 [+3.3501E-06/-3.2982E-06] (9.1753E+00 +7.36E-02/-7.25E-02 kpc)
+re    :  4.1546E-04 [+3.8632E-06/-3.8108E-06] (9.4091E+00 +8.75E-02/-8.63E-02 kpc)
 ```
 
 The fitted values themselves are unchanged.
