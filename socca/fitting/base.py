@@ -577,7 +577,7 @@ class fitter:
                         self.img, p, self._doresp, self._doexp, comps
                     )[:2]
                 )
-        except (MemoryError, jax.errors.JaxRuntimeError) as exc:
+        except (MemoryError, RuntimeError) as exc:  # XLA errors included
             warnings.warn(
                 f"The model grid is not checked for aliasing ({exc!r})."
             )
