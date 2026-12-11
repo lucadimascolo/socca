@@ -59,6 +59,60 @@ class TestMultiPool:
         with pytest.raises(ValueError, match="JAX_PLATFORMS=cpu"):
             MultiPool(2, self._square)
 
+    @pytest.mark.skipif(
+        not hasattr(os, "sched_setaffinity"), reason="reads /proc (Linux)"
+    )
+    def test_workers_start_together_with_a_large_likelihood(self):
+        """A large likelihood does not make the workers start in turn.
+
+        Sent in the initargs, each worker read it only after importing
+        socca, while the master waited to send the next one.
+        """
+        big = np.zeros(10**6)
+
+        def like(x, big=big):
+            return float(x)
+
+        def pid(_):
+            return os.getpid()
+
+        pool = MultiPool(4, like)
+        try:
+            pool.map(pid, range(8))
+            path = pool._path
+            assert os.path.getsize(path) > big.nbytes
+            starts = []
+            for p in pool._executor._processes:
+                with open(f"/proc/{p}/stat") as f:
+                    starts.append(int(f.read().rsplit(")", 1)[1].split()[19]))
+        finally:
+            pool.close()
+        assert not os.path.exists(path)
+        # clock ticks between the first and the last start, ~1 s each
+        ticks = os.sysconf("SC_CLK_TCK")
+        assert max(starts) - min(starts) < 2 * ticks
+
+    def test_unpicklable_likelihood_leaves_no_file(self, monkeypatch):
+        """A likelihood that does not pickle raises, and removes its file."""
+        import tempfile
+
+        made = []
+        mkstemp = tempfile.mkstemp
+
+        def record(*args, **kwargs):
+            fd, path = mkstemp(*args, **kwargs)
+            made.append(path)
+            return fd, path
+
+        def fail(*args, **kwargs):
+            raise TypeError("cannot pickle")
+
+        monkeypatch.setattr(mp_mod.tempfile, "mkstemp", record)
+        monkeypatch.setattr(mp_mod.dill, "dump", fail)
+        with pytest.raises(TypeError, match="cannot pickle"):
+            MultiPool(2, self._square)
+        assert made and not os.path.exists(made[0])
+
     def test_map_returns_correct_values(self):
         """Test that map evaluates the function correctly."""
         pool = MultiPool(2, self._square)
@@ -148,12 +202,14 @@ class TestPoolFunctionTag:
 class TestPoolInit:
     """Tests for the _pool_init worker initializer."""
 
-    def test_sets_global_func(self):
-        """Test that _pool_init deserializes into _POOL_FUNC."""
+    def test_sets_global_func(self, tmp_path):
+        """Test that _pool_init loads the file into _POOL_FUNC."""
         original = mp_mod._POOL_FUNC, mp_mod._POOL_TRANSFORM
         try:
             func = lambda x: float(x) + 1.0  # noqa: E731
-            _pool_init(dill.dumps(func), dill.dumps(None), None, None, None)
+            path = tmp_path / "pool.pkl"
+            path.write_bytes(dill.dumps((func, None)))
+            _pool_init(str(path), None, None, None)
             assert mp_mod._POOL_FUNC(4.0) == 5.0
             assert mp_mod._POOL_TRANSFORM is None
         finally:

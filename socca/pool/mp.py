@@ -1,6 +1,7 @@
 """Multiprocessing pool for parallel likelihood evaluation."""
 
 import os
+import tempfile
 
 import dill
 import numpy as np
@@ -19,8 +20,8 @@ _POOL_FUNC = None
 _POOL_TRANSFORM = None
 
 
-def _pool_init(func_bytes, transform_bytes, cpu_sets, owners, lock):
-    """Initialize worker with deserialized likelihood and prior transform."""
+def _pool_init(path, cpu_sets, owners, lock):
+    """Initialize worker with the likelihood and prior transform in path."""
     if cpu_sets is not None:
         # loky joins a recycled worker before starting its replacement
         with lock:
@@ -36,8 +37,8 @@ def _pool_init(func_bytes, transform_bytes, cpu_sets, owners, lock):
 
     jax.config.update("jax_enable_x64", True)
     global _POOL_FUNC, _POOL_TRANSFORM
-    _POOL_FUNC = dill.loads(func_bytes)
-    _POOL_TRANSFORM = dill.loads(transform_bytes)
+    with open(path, "rb") as f:
+        _POOL_FUNC, _POOL_TRANSFORM = dill.load(f)
 
 
 class PoolFunctionTag:
@@ -115,6 +116,15 @@ class MultiPool:
             )
         self._likelihood, self._transform = likelihood, transform
         self._n_processes = processes
+        # in a file: a worker reads its initargs only after importing
+        # socca, and the master waits on each in turn to send large ones
+        fd, self._path = tempfile.mkstemp(prefix="socca-pool-", suffix=".pkl")
+        try:
+            with os.fdopen(fd, "wb") as f:
+                dill.dump((likelihood, transform), f)
+        except BaseException:
+            os.remove(self._path)
+            raise
         cpu_sets = owners = lock = self._manager = None
         if hasattr(os, "sched_setaffinity"):
             cpus = cpu_order()
@@ -126,8 +136,7 @@ class MultiPool:
             max_workers=processes,
             initializer=_pool_init,
             initargs=(
-                dill.dumps(likelihood),
-                dill.dumps(transform),
+                self._path,
                 cpu_sets,
                 owners,
                 lock,
@@ -164,6 +173,7 @@ class MultiPool:
             self._executor.shutdown(wait=not kill, kill_workers=kill)
             if self._manager is not None:
                 self._manager.shutdown()
+            os.remove(self._path)
 
 
 def close_pools(start):
