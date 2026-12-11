@@ -18,9 +18,19 @@ LAUNCHED = os.environ.get("SOCCA_MPI") == "1" or (
 )
 
 
-def fast_cores():
-    """One CPU per physical core this process may use, P-cores on hybrids."""
-    cpus = os.sched_getaffinity(0)
+# the CPUs the launcher gave this process, before pin() narrows them
+START_CPUS = (
+    os.sched_getaffinity(0) if hasattr(os, "sched_getaffinity") else None
+)
+
+
+def fast_cores(cpus=None):
+    """One CPU per physical core of cpus, P-cores on hybrids.
+
+    cpus defaults to those this process may use.
+    """
+    if cpus is None:
+        cpus = os.sched_getaffinity(0)
     fast = set()
     try:
         with open("/sys/devices/cpu_core/cpus") as f:
@@ -39,10 +49,12 @@ def fast_cores():
     return sorted(cores.values())
 
 
-def cpu_order():
-    """List the CPUs of this process, those of fast_cores() first."""
-    cpus = fast_cores()
-    return cpus + sorted(os.sched_getaffinity(0) - set(cpus))
+def cpu_order(cpus=None):
+    """List cpus (default: this process's), those of fast_cores() first."""
+    if cpus is None:
+        cpus = os.sched_getaffinity(0)
+    fast = fast_cores(cpus)
+    return fast + sorted(set(cpus) - set(fast))
 
 
 def pin(cpus):

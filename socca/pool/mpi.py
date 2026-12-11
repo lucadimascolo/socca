@@ -8,7 +8,7 @@ import os
 import sys
 import traceback
 
-from ..hardware import LAUNCHED, cpu_order, pin
+from ..hardware import LAUNCHED, START_CPUS, cpu_order, pin
 
 KWCAST = ["samples", "weights", "logw", "logz", "logz_prior"]
 
@@ -31,12 +31,13 @@ if LAUNCHED:
     MPI_RANK = MPI_COMM.Get_rank()
     MPI_SIZE = MPI_COMM.Get_size()
 
-    # ranks sharing CPUs (no binding) take one each by node rank
+    # ranks sharing CPUs (no binding) take one each by node rank, from
+    # all the launcher's CPUs: on import each was narrowed to fast_cores()
     if hasattr(os, "sched_setaffinity"):
         node = MPI_COMM.Split_type(MPI.COMM_TYPE_SHARED)
-        sets = node.allgather(os.sched_getaffinity(0))
+        sets = node.allgather(START_CPUS)
         if sum(map(len, sets)) > len(set().union(*sets)):
-            cpus = cpu_order()
+            cpus = cpu_order(START_CPUS)
             pin({cpus[node.Get_rank() % len(cpus)]})
         node.Free()
 
