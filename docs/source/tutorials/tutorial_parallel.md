@@ -90,9 +90,11 @@ This eliminates the Python-level overhead of N separate likelihood dispatches an
 
 ## NumPyro NUTS
 
-The `numpyro` backend does not support MPI parallelization (an error is raised if attempted). However, the `ncores` or `pool` arguments can be passed to control the number of parallel MCMC chains:
+The `numpyro` backend does not support MPI parallelization (an error is raised if attempted). However, the `ncores` or `pool` arguments set the number of MCMC chains. On the CPU, the chains run in parallel only if JAX has as many devices, which `numpyro.set_host_device_count` sets before the first JAX computation (before or after importing `socca`); otherwise they run one after the other:
 
 ```python
+>>> import numpyro
+>>> numpyro.set_host_device_count(4)
 >>> fit.run(method='numpyro', ncores=4)  # runs 4 chains in parallel
 ```
 
