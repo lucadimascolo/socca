@@ -35,9 +35,9 @@ Alternatively, you can pass a pre-built pool object via the `pool` argument. An 
 
 Please note that specifying `ncores` and `pool` at the same time will raise a `ValueError`. With `ncores=1` the likelihood runs in the main process, without a pool.
 
-On Linux, each worker is pinned to one CPU: the physical cores first (performance cores on hybrid CPUs), then the remaining CPUs. With JAX running on a GPU, `ncores` raises an error, since every worker would open the same device: use `ncores=1`, or set `JAX_PLATFORMS=cpu` before starting Python.
+On Linux, each worker is pinned to its own share of whole cores, with the performance cores of a hybrid CPU spread evenly; with more workers than cores, to one CPU each. With JAX running on a GPU, `ncores` raises an error, since every worker would open the same device: use `ncores=1`, or set `JAX_PLATFORMS=cpu` before starting Python.
 
-Under an MPI launcher on Linux, each rank is pinned to one CPU per physical core of its binding; ranks that share their CPUs (no binding) take one core each. With several GPUs visible on a node, each rank keeps the GPU of its local rank, and more ranks than GPUs raises an error.
+Under an MPI launcher on Linux, ranks keep the CPUs the launcher bound them to (e.g. `--bind-to core`); ranks that share their CPUs (no binding) take their own share of the cores each. With a CUDA build of JAX and several GPUs visible on a node, each rank keeps the GPU of its local rank, and more ranks than GPUs raises an error.
 
 
 ## MPI parallelization

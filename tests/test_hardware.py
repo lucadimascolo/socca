@@ -1,5 +1,7 @@
 """Tests for the CPU pinning and GPU assignment of socca.hardware."""
 
+import importlib.util
+import json
 import os
 import shutil
 import subprocess
@@ -9,7 +11,7 @@ import pytest
 
 import socca
 import socca.pool.mp as mp_mod
-from socca.hardware import cpu_order, fast_cores
+from socca.hardware import core_slices, cpu_order, fast_cores
 from socca.pool.mp import MultiPool
 
 linux = pytest.mark.skipif(
@@ -58,8 +60,61 @@ def test_cpu_order_of_given_cpus():
 
 
 @linux
+@pytest.mark.parametrize("n", [1, 2, 3, 1000])
+def test_core_slices(n):
+    """Split into n disjoint sets of whole cores, or one CPU each."""
+    cpus = os.sched_getaffinity(0)
+    slices = core_slices(n)
+    assert len(slices) == n and set().union(*slices) <= cpus
+    cores = {_siblings(c) for c in cpus}
+    if n > len(cores):
+        assert all(len(s) == 1 for s in slices)
+        assert [s.pop() for s in slices[: len(cpus)]] == cpu_order()
+        return
+    assert set().union(*slices) == cpus
+    assert sum(map(len, slices)) == len(cpus)
+    for s in slices:
+        # every CPU of a core in the same set as the others
+        assert all(set(_cpus(_siblings(c))) & cpus <= s for c in s)
+    # fast cores dealt in turn: one set has at most one more
+    fast = [len(set(fast_cores()) & s) for s in slices]
+    assert max(fast) - min(fast) <= 1
+
+
+def _cpus(siblings):
+    cpus = []
+    for part in siblings.split(","):
+        lo, _, hi = part.partition("-")
+        cpus += range(int(lo), int(hi or lo) + 1)
+    return cpus
+
+
+@linux
+def test_pin_lowers_larger_thread_pools():
+    """pin() leaves no BLAS pool with more threads than its CPUs."""
+    pytest.importorskip("threadpoolctl")
+    code = (
+        "import numpy, threadpoolctl\n"
+        "from socca.hardware import pin\n"
+        f"pin({{{cpu_order()[0]}}})\n"
+        "print(max(i['num_threads'] for i in threadpoolctl.threadpool_info()))\n"
+    )
+    env = {
+        k: v for k, v in os.environ.items() if not k.endswith("_NUM_THREADS")
+    }
+    out = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        env=dict(env, PYTHONPATH=ROOT),
+    )
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.split()[-1] == "1"
+
+
+@linux
 def test_pool_pins_every_thread_of_each_worker():
-    """Each worker and all its threads run on one CPU, not another's."""
+    """All threads of each worker run on its own share of the cores."""
     if len(os.sched_getaffinity(0)) < 2:
         pytest.skip("needs two CPUs")
     pool = MultiPool(2, abs)
@@ -74,15 +129,17 @@ def test_pool_pins_every_thread_of_each_worker():
         pool.close()
     assert len(found) == 2
     sets = [cpus.pop() for cpus in found.values() if len(cpus) == 1]
-    assert len(sets) == 2 and all(len(s) == 1 for s in sets)
-    assert sets[0] != sets[1]
+    assert sorted(sets, key=min) == sorted(
+        map(frozenset, core_slices(2)), key=min
+    )
+    assert not sets[0] & sets[1]
 
 
 @linux
 def test_pool_with_more_workers_than_cpus(monkeypatch):
     """With fewer CPUs than workers, workers share them and still run."""
     cpu = cpu_order()[0]
-    monkeypatch.setattr(mp_mod, "cpu_order", lambda: [cpu])
+    monkeypatch.setattr(mp_mod, "core_slices", lambda n: [{cpu}] * n)
     pool = MultiPool(2, abs)
     try:
         results = pool.map(_threads_cpus, range(8))
@@ -91,24 +148,72 @@ def test_pool_with_more_workers_than_cpus(monkeypatch):
     assert {frozenset({cpu})} == set().union(*(c for _, c in results))
 
 
-@linux
-@pytest.mark.skipif(
-    shutil.which(
-        "mpiexec",
-        path=os.pathsep.join(
-            [os.path.dirname(sys.executable), os.environ.get("PATH", "")]
-        ),
-    )
-    is None,
-    reason="mpiexec is not available",
+MPIEXEC = shutil.which(
+    "mpiexec",
+    path=os.pathsep.join(
+        [os.path.dirname(sys.executable), os.environ.get("PATH", "")]
+    ),
 )
+mpi = pytest.mark.skipif(
+    MPIEXEC is None or importlib.util.find_spec("mpi4py") is None,
+    reason="mpiexec or mpi4py is not available",
+)
+# each rank prints its CPUs as launched, then once socca is imported
+_RANKS = (
+    "import os\n"
+    "launched = sorted(os.sched_getaffinity(0))\n"
+    "import socca\n"
+    "from socca.pool.mpi import MPI_RANK\n"
+    "print('RESULT', MPI_RANK, launched, sorted(os.sched_getaffinity(0)))\n"
+)
+
+
+def _ranks(tmp_path, binding, cpus=None):
+    """Run two ranks; give the launched and the final CPUs of each."""
+    version = subprocess.run(
+        [MPIEXEC, "--version"], capture_output=True, text=True
+    ).stdout
+    openmpi = "Open MPI" in version or "OpenRTE" in version
+    options = {
+        (True, "none"): ["--bind-to", "none", "--oversubscribe"],
+        (True, "core"): ["--bind-to", "core"],
+        (False, "none"): ["-bind-to", "none"],
+        (False, "core"): ["-bind-to", "core"],
+    }[openmpi, binding]
+    script = tmp_path / "ranks.py"
+    script.write_text(_RANKS)
+    command = [MPIEXEC, "-n", "2", *options, sys.executable, str(script)]
+    # the launcher on those CPUs only
+    launch = (
+        f"import os; os.sched_setaffinity(0, {cpus or []} or "
+        f"os.sched_getaffinity(0)); os.execv({MPIEXEC!r}, {command!r})"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", launch],
+        capture_output=True,
+        text=True,
+        env=dict(os.environ, PYTHONPATH=ROOT, JAX_PLATFORMS="cpu"),
+        timeout=300,
+    ).stdout
+    ranks = [
+        json.loads(
+            "[" + line.split(maxsplit=2)[2].replace("] [", "], [") + "]"
+        )
+        for line in out.splitlines()
+        if line.startswith("RESULT")
+    ]
+    assert len(ranks) == 2, out
+    return ranks
+
+
+@linux
+@mpi
 def test_unbound_ranks_take_distinct_cpus(tmp_path):
     """Unbound ranks spread over all the launcher's CPUs, not fast cores.
 
     On one core with two hyperthreads, fast_cores() is a single CPU: both
     ranks were pinned to it.
     """
-    pytest.importorskip("mpi4py")
     first = cpu_order()[0]
     pair = [
         c
@@ -119,45 +224,18 @@ def test_unbound_ranks_take_distinct_cpus(tmp_path):
         pair = cpu_order()[:2]
     if len(pair) < 2:
         pytest.skip("needs two CPUs")
-    mpiexec = shutil.which(
-        "mpiexec",
-        path=os.pathsep.join(
-            [os.path.dirname(sys.executable), os.environ.get("PATH", "")]
-        ),
-    )
-    version = subprocess.run(
-        [mpiexec, "--version"], capture_output=True, text=True
-    ).stdout
-    if "Open MPI" in version or "OpenRTE" in version:
-        unbound = ["--bind-to", "none", "--oversubscribe"]
-    else:  # MPICH and Intel MPI do not bind by default
-        unbound = ["-bind-to", "none"]
-    script = tmp_path / "ranks.py"
-    script.write_text(
-        "import os, socca\n"
-        "from socca.pool.mpi import MPI_RANK\n"
-        "print('RESULT', MPI_RANK, sorted(os.sched_getaffinity(0)))\n"
-    )
-    env = dict(os.environ, PYTHONPATH=ROOT, JAX_PLATFORMS="cpu")
-    # the launcher on those two CPUs only
-    command = [mpiexec, "-n", "2", *unbound, sys.executable, str(script)]
-    launch = (
-        f"import os; os.sched_setaffinity(0, {pair[:2]}); "
-        f"os.execv({mpiexec!r}, {command!r})"
-    )
-    out = subprocess.run(
-        [sys.executable, "-c", launch],
-        capture_output=True,
-        text=True,
-        env=env,
-        timeout=300,
-    ).stdout
-    cpus = [
-        line.split(maxsplit=2)[2]
-        for line in out.splitlines()
-        if line.startswith("RESULT")
-    ]
-    assert len(cpus) == 2 and cpus[0] != cpus[1]
+    (_, a), (_, b) = _ranks(tmp_path, "none", pair[:2])
+    assert a != b
+
+
+@linux
+@mpi
+def test_bound_ranks_keep_their_cpus(tmp_path):
+    """Ranks the launcher bound to a core keep all its CPUs."""
+    if len(fast_cores()) < 2:
+        pytest.skip("needs two cores")
+    for launched, final in _ranks(tmp_path, "core"):
+        assert launched == final
 
 
 # GPUs: hardware.py run alone, as under a launcher, without starting jax

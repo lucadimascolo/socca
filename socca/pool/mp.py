@@ -9,7 +9,7 @@ from loky import ProcessPoolExecutor
 from loky.backend import get_context
 import loky.process_executor as _loky_pe
 
-from ..hardware import cpu_order, pin
+from ..hardware import core_slices, pin
 
 # Raise loky's memory-leak threshold to 1 GB.  JAX JIT compilation
 # legitimately allocates large buffers in each worker; the default
@@ -87,8 +87,9 @@ class MultiPool:
     (e.g. nautilus neural network training) are serialized with
     cloudpickle transparently by loky.
 
-    On Linux each worker is pinned to one CPU: the physical cores first
-    (P-cores on hybrids), then the other CPUs, then again from the first.
+    On Linux each worker is pinned to its own share of whole cores, the
+    P-cores of a hybrid spread evenly; with more workers than cores, to
+    one CPU each (see :func:`socca.hardware.core_slices`).
 
     Parameters
     ----------
@@ -127,8 +128,7 @@ class MultiPool:
             raise
         cpu_sets = owners = lock = self._manager = None
         if hasattr(os, "sched_setaffinity"):
-            cpus = cpu_order()
-            cpu_sets = [{cpus[i % len(cpus)]} for i in range(processes)]
+            cpu_sets = core_slices(processes)
             self._manager = get_context("loky").Manager()
             owners = self._manager.list([0] * processes)
             lock = self._manager.Lock()

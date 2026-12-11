@@ -19,12 +19,6 @@ LAUNCHED = os.environ.get("SOCCA_MPI") == "1" or (
 )
 
 
-# the CPUs the launcher gave this process, before pin() narrows them
-START_CPUS = (
-    os.sched_getaffinity(0) if hasattr(os, "sched_getaffinity") else None
-)
-
-
 def fast_cores(cpus=None):
     """One CPU per physical core of cpus, P-cores on hybrids.
 
@@ -42,12 +36,15 @@ def fast_cores(cpus=None):
         pass
     cores = {}
     for cpu in sorted(fast & cpus or cpus):
-        path = (
-            f"/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list"
-        )
-        with open(path) as f:
-            cores.setdefault(f.read().strip(), cpu)
+        cores.setdefault(_core(cpu), cpu)
     return sorted(cores.values())
+
+
+def _core(cpu):
+    """Name the physical core of a CPU by the CPUs that share it."""
+    path = f"/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list"
+    with open(path) as f:
+        return f.read().strip()
 
 
 def cpu_order(cpus=None):
@@ -58,11 +55,38 @@ def cpu_order(cpus=None):
     return fast + sorted(set(cpus) - set(fast))
 
 
+def core_slices(n, cpus=None):
+    """Split cpus (default: this process's) into n sets of whole cores.
+
+    The cores are dealt in turn, fast_cores() first, which spreads the
+    P-cores of a hybrid evenly. With more sets than cores, each set is
+    one CPU of cpu_order(), repeating.
+    """
+    order = cpu_order(cpus)
+    cores = {}
+    for cpu in order:
+        cores.setdefault(_core(cpu), set()).add(cpu)
+    cores = list(cores.values())
+    if n > len(cores):
+        return [{order[i % len(order)]} for i in range(n)]
+    return [set().union(*cores[i::n]) for i in range(n)]
+
+
 def pin(cpus):
-    """Pin every thread of this process to cpus."""
+    """Pin every thread of this process to cpus, and fit thread pools to them."""
     # os.sched_setaffinity(0, cpus) would pin the calling thread only
     for tid in os.listdir("/proc/self/task"):
         os.sched_setaffinity(int(tid), cpus)
+    # pools sized before, e.g. numpy's OpenBLAS: 24 threads on 2 CPUs made
+    # unbound MPI ranks 1.4x slower than bound ones
+    try:
+        from threadpoolctl import ThreadpoolController
+    except ImportError:
+        return
+    controller = ThreadpoolController()
+    for lib in controller.info():
+        if lib["num_threads"] > len(cpus):
+            controller.select(filepath=lib["filepath"]).limit(limits=len(cpus))
 
 
 def _jax_cuda():
@@ -84,11 +108,6 @@ if LAUNCHED and _xla is not None and _xla.backends_are_initialized():
         "not set per MPI rank. Import socca first.",
         stacklevel=2,
     )
-
-if LAUNCHED and hasattr(os, "sched_setaffinity"):
-    # jax sizes its thread pool when it starts, and is 3x slower when it
-    # starts on two CPUs, as on the hyperthread pair of a default binding
-    pin(fast_cores())
 
 # without a CUDA plugin, jax runs on the CPU whatever the GPUs
 if LAUNCHED and os.environ.get("JAX_PLATFORMS") != "cpu" and _jax_cuda():

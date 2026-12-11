@@ -8,7 +8,7 @@ import os
 import sys
 import traceback
 
-from ..hardware import LAUNCHED, START_CPUS, cpu_order, pin
+from ..hardware import LAUNCHED, core_slices, pin
 
 KWCAST = ["samples", "weights", "logw", "logz", "logz_prior"]
 
@@ -31,14 +31,13 @@ if LAUNCHED:
     MPI_RANK = MPI_COMM.Get_rank()
     MPI_SIZE = MPI_COMM.Get_size()
 
-    # ranks sharing CPUs (no binding) take one each by node rank, from
-    # all the launcher's CPUs: on import each was narrowed to fast_cores()
+    # ranks sharing CPUs (no binding) take a share of the cores each, by
+    # node rank, before jax sizes its thread pool; bound ranks are kept
     if hasattr(os, "sched_setaffinity"):
         node = MPI_COMM.Split_type(MPI.COMM_TYPE_SHARED)
-        sets = node.allgather(START_CPUS)
+        sets = node.allgather(os.sched_getaffinity(0))
         if sum(map(len, sets)) > len(set().union(*sets)):
-            cpus = cpu_order(START_CPUS)
-            pin({cpus[node.Get_rank() % len(cpus)]})
+            pin(core_slices(node.Get_size())[node.Get_rank()])
         node.Free()
 
 
