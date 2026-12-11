@@ -1,6 +1,7 @@
 """CPUs and GPU of this process, set before jax starts (Linux)."""
 
 import os
+import pkgutil
 import sys
 import warnings
 
@@ -64,6 +65,18 @@ def pin(cpus):
         os.sched_setaffinity(int(tid), cpus)
 
 
+def _jax_cuda():
+    """Whether a CUDA plugin of jax is installed, without importing jax."""
+    try:
+        import jax_plugins
+    except ImportError:
+        return False
+    return any(
+        m.name.startswith("xla_cuda")
+        for m in pkgutil.iter_modules(jax_plugins.__path__)
+    )
+
+
 _xla = sys.modules.get("jax._src.xla_bridge")
 if LAUNCHED and _xla is not None and _xla.backends_are_initialized():
     warnings.warn(
@@ -77,7 +90,8 @@ if LAUNCHED and hasattr(os, "sched_setaffinity"):
     # starts on two CPUs, as on the hyperthread pair of a default binding
     pin(fast_cores())
 
-if LAUNCHED and os.environ.get("JAX_PLATFORMS") != "cpu":
+# without a CUDA plugin, jax runs on the CPU whatever the GPUs
+if LAUNCHED and os.environ.get("JAX_PLATFORMS") != "cpu" and _jax_cuda():
     visible = os.environ.get("CUDA_VISIBLE_DEVICES")
     gpus = visible.split(",") if visible else []
     if visible is None and os.path.isdir("/proc/driver/nvidia/gpus"):
@@ -89,6 +103,7 @@ if LAUNCHED and os.environ.get("JAX_PLATFORMS") != "cpu":
         local = next(
             (
                 int(os.environ[var])
+                # Open MPI; MPICH, Intel MPI and MS-MPI
                 for var in ("OMPI_COMM_WORLD_LOCAL_SIZE", "MPI_LOCALNRANKS")
                 if var in os.environ
             ),

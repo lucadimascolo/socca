@@ -676,7 +676,8 @@ class TestMPIRun:
         path = tmp_path / "run.py"
         path.write_text(script)
         root = os.path.dirname(os.path.dirname(socca.__file__))
-        env = dict(os.environ, PYTHONPATH=root)
+        # on the CPU: more ranks than GPUs is refused
+        env = dict(os.environ, PYTHONPATH=root, JAX_PLATFORMS="cpu")
         process = subprocess.Popen(
             [mpiexec, "-n", "2", sys.executable, str(path), *args],
             stdout=subprocess.PIPE,

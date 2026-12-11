@@ -158,3 +158,81 @@ def test_unbound_ranks_take_distinct_cpus(tmp_path):
         if line.startswith("RESULT")
     ]
     assert len(cpus) == 2 and cpus[0] != cpus[1]
+
+
+# GPUs: hardware.py run alone, as under a launcher, without starting jax
+def _run_hardware(env, hide_plugins=False, plugins=None):
+    code = "import sys, runpy\n"
+    if hide_plugins:
+        code += "sys.modules['jax_plugins'] = None\n"
+    code += (
+        f"runpy.run_path({HARDWARE!r})\n"
+        "import os; print(os.environ.get('CUDA_VISIBLE_DEVICES'))\n"
+    )
+    env = (
+        {
+            k: v
+            for k, v in os.environ.items()
+            if not k.startswith(("OMPI_", "PMI", "MPI_", "SLURM_", "JAX_PLAT"))
+        }
+        | {"SOCCA_MPI": "1"}
+        | env
+    )
+    if plugins is not None:
+        env["PYTHONPATH"] = str(plugins)
+    return subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, env=env
+    )
+
+
+@pytest.fixture
+def cuda_plugin(tmp_path):
+    """Make a directory with a stand-in jax CUDA plugin (never loaded)."""
+    os.makedirs(tmp_path / "jax_plugins" / "xla_cuda99")
+    (tmp_path / "jax_plugins" / "xla_cuda99" / "__init__.py").write_text("")
+    return tmp_path
+
+
+def test_gpus_left_alone_without_cuda_jax():
+    """With a CPU-only jax, more ranks than GPUs run on the CPU."""
+    out = _run_hardware(
+        {
+            "CUDA_VISIBLE_DEVICES": "0,1",
+            "OMPI_COMM_WORLD_LOCAL_SIZE": "4",
+            "OMPI_COMM_WORLD_LOCAL_RANK": "3",
+        },
+        hide_plugins=True,
+    )
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.split()[-1] == "0,1"
+
+
+def test_more_ranks_than_gpus_raises(cuda_plugin):
+    """With a CUDA jax, more ranks than GPUs on a node is refused."""
+    out = _run_hardware(
+        {
+            "CUDA_VISIBLE_DEVICES": "0,1",
+            "OMPI_COMM_WORLD_LOCAL_SIZE": "4",
+            "OMPI_COMM_WORLD_LOCAL_RANK": "3",
+        },
+        plugins=cuda_plugin,
+    )
+    assert out.returncode != 0
+    assert "4 MPI ranks on this node for 2 GPU(s)" in out.stderr
+
+
+@pytest.mark.parametrize(
+    "local",
+    [
+        ("OMPI_COMM_WORLD_LOCAL_SIZE", "OMPI_COMM_WORLD_LOCAL_RANK"),
+        ("MPI_LOCALNRANKS", "MPI_LOCALRANKID"),
+    ],
+)
+def test_one_gpu_per_rank(cuda_plugin, local):
+    """Each rank on a node sees one GPU, by node rank (Open MPI, MPICH)."""
+    out = _run_hardware(
+        {"CUDA_VISIBLE_DEVICES": "0,1,2", local[0]: "3", local[1]: "2"},
+        plugins=cuda_plugin,
+    )
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.split()[-1] == "2"
