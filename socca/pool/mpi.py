@@ -40,6 +40,17 @@ if LAUNCHED:
             pin(core_slices(node.Get_size())[node.Get_rank()])
         node.Free()
 
+    # an uncaught error on the root, e.g. before a run, would leave the
+    # workers waiting for it: print it and end every rank
+    if MPI_RANK == 0 and MPI_SIZE > 1:
+
+        def _abort(*exc_info):
+            sys.__excepthook__(*exc_info)
+            sys.stderr.flush()
+            MPI_COMM.Abort(1)
+
+        sys.excepthook = _abort
+
 
 # MPI-aware stdout wrapper
 # --------------------------------------------------------

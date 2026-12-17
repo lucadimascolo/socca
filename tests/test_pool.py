@@ -692,6 +692,18 @@ else:
 """
 
 
+_MPI_ROOT_ERROR_SCRIPT = """
+from socca.pool.mpi import MPI_RANK, MPIPool
+
+pool = MPIPool()
+if MPI_RANK == 0:
+    print("RESULT 0 raising", flush=True)
+    raise ValueError("the root failed before the run")
+pool.wait()
+print(f"RESULT {MPI_RANK} returned", flush=True)
+"""
+
+
 def test_serial_import_leaves_mpi_alone():
     """Without a launcher, importing socca does not initialise MPI."""
     from socca.hardware import _MPI_ENV_VARS
@@ -858,6 +870,11 @@ class TestMPIRun:
             self._mpiexec(tmp_path, "nautilus", str(tmp_path / "n.h5"), mode)
         )
         assert results == {0: error, 1: error}
+
+    def test_root_error_ends_workers(self, tmp_path):
+        """An uncaught error on the root ends the workers waiting for it."""
+        results = self._mpiexec(tmp_path, script=_MPI_ROOT_ERROR_SCRIPT)
+        assert results == [(0, "raising")]
 
     def test_unpicklable_tasks(self, tmp_path):
         """Tasks that fail to (un)pickle raise and keep the ranks in step."""
