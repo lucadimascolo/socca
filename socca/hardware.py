@@ -19,11 +19,18 @@ LAUNCHED = os.environ.get("SOCCA_MPI") == "1" or (
 )
 
 
+def _linux(name):
+    """Raise unless this system has CPU affinity calls (Linux)."""
+    if not hasattr(os, "sched_setaffinity"):
+        raise RuntimeError(f"{name} needs Linux (os.sched_setaffinity).")
+
+
 def fast_cores(cpus=None):
     """One CPU per physical core of cpus, P-cores on hybrids.
 
     cpus defaults to those this process may use.
     """
+    _linux("fast_cores")
     if cpus is None:
         cpus = os.sched_getaffinity(0)
     fast = set()
@@ -49,6 +56,7 @@ def _core(cpu):
 
 def cpu_order(cpus=None):
     """List cpus (default: this process's), those of fast_cores() first."""
+    _linux("cpu_order")
     if cpus is None:
         cpus = os.sched_getaffinity(0)
     fast = fast_cores(cpus)
@@ -74,6 +82,7 @@ def core_slices(n, cpus=None):
 
 def pin(cpus):
     """Pin every thread of this process to cpus, and fit thread pools to them."""
+    _linux("pin")
     # os.sched_setaffinity(0, cpus) would pin the calling thread only
     for tid in os.listdir("/proc/self/task"):
         os.sched_setaffinity(int(tid), cpus)

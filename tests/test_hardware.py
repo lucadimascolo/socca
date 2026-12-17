@@ -11,7 +11,7 @@ import pytest
 
 import socca
 import socca.pool.mp as mp_mod
-from socca.hardware import core_slices, cpu_order, fast_cores
+from socca.hardware import core_slices, cpu_order, fast_cores, pin
 from socca.pool.mp import MultiPool
 
 linux = pytest.mark.skipif(
@@ -87,6 +87,16 @@ def _cpus(siblings):
         lo, _, hi = part.partition("-")
         cpus += range(int(lo), int(hi or lo) + 1)
     return cpus
+
+
+@pytest.mark.parametrize(
+    "func", [fast_cores, cpu_order, lambda: core_slices(2), lambda: pin({0})]
+)
+def test_clear_error_without_affinity_calls(monkeypatch, func):
+    """Without CPU affinity calls (macOS), the helpers say they need Linux."""
+    monkeypatch.delattr(os, "sched_setaffinity", raising=False)
+    with pytest.raises(RuntimeError, match="needs Linux"):
+        func()
 
 
 @linux
