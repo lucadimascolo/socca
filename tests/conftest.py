@@ -1,9 +1,15 @@
 """Pytest configuration and fixtures for socca tests."""
 
-import numpy as np
-import pytest
-from astropy.io import fits
-from astropy.wcs import WCS
+import os
+
+# the tests run jax on the CPU, unless JAX_PLATFORMS says otherwise:
+# test_gpu.py runs its checks on the GPU in their own processes
+os.environ.setdefault("JAX_PLATFORMS", "cpu")
+
+import numpy as np  # noqa: E402
+import pytest  # noqa: E402
+from astropy.io import fits  # noqa: E402
+from astropy.wcs import WCS  # noqa: E402
 
 
 @pytest.fixture
