@@ -4,7 +4,7 @@
 
 ## Comparison plot
 
-Generate a side-by-side comparison of data, model, and residuals using [APLpy](https://aplpy.github.io/):
+Generate a side-by-side comparison of data, model, and residuals using [matplotlib](https://matplotlib.org/):
 
 ```python
 >>> fit.plot.comparison(name='comparison_figure')

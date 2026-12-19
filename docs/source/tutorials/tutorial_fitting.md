@@ -169,7 +169,7 @@ The `getmodel()` method accepts the following arguments:
 | `component` | Which model component(s) to include in the computation (see below) |
 | `usebest` | If `True` (default), use median posterior parameters; if `False`, compute median of model realizations |
 | `img` | Alternative `Image` object to evaluate the model on (default: use the fitted image) |
-| `doresp` | Apply response/exposure correction (default: `False`) |
+| `doresp` | Apply the response map (default: `False`) |
 | `doexp` | Apply exposure map weighting (default: `False`) |
 
 The `what` argument controls the output:
@@ -234,7 +234,7 @@ All sampling methods support saving the sampler state during the run, allowing i
 >>> fit.run(checkpoint='my_fit_checkpoint')
 ```
 
-For `nautilus`, `dynesty`, and `emcee`, this will save the sampler state synchronously into an HDF5 file named `my_fit_checkpoint.hdf5` in the current working directory. In the case of `pocomc`, the sampler state is saved to a directory named `my_fit_checkpoint_pocomc_dump` at regular intervals (by default, every 10 iterations).
+For `nautilus` and `emcee`, this will save the sampler state at every step into an HDF5 file named `my_fit_checkpoint.hdf5` in the current working directory. `dynesty` saves its state to a file with the same name every 60 seconds (its `checkpoint_every` default). In the case of `pocomc`, the sampler state is saved to a directory named `my_fit_checkpoint_pocomc_dump` at regular intervals (by default, every 10 iterations).
 
 By default, if a checkpoint file matching the provided name is found, **``socca``** will resume sampling from the last saved state. With `resume=False`, an existing checkpoint raises an error instead of being overwritten: to start a fresh run, delete it or pass another name.
 
@@ -263,10 +263,10 @@ effective sigma  :  5.876E+02
 ```
 
 The `getzprior=True` option runs an additional sampling step to estimate the prior evidence, which is used to compute the prior-corrected Bayes factor. The output includes:
-- `ln_BayesFact_raw`: Raw log Bayes factor (vs. null model)
-- `effect_sigma_raw`: Effective sigma significance
-- `ln_BayesFact_deboost`: Prior-deboosted log Bayes factor
-- `effect_sigma_deboost`: Prior-deboosted effective sigma
+- `ln_BayesFac_raw`: Raw log Bayes factor (vs. null model)
+- `sigma_eff_raw`: Effective sigma significance
+- `ln_BayesFac_deboost`: Prior-deboosted log Bayes factor
+- `sigma_eff_deboost`: Prior-deboosted effective sigma
 
 
 ## Saving and loading results

@@ -19,12 +19,14 @@ The simplest way to parallelize a sampling run is to pass the `ncores` argument 
 
 Under the hood, this creates a `MultiPool` from `socca.pool.mp`, using [loky](https://loky.readthedocs.io/) for robust process management. Workers do not re-import `__main__`, so no `if __name__ == "__main__":` guard _should_ be needed in user scripts.
 
-The `ncores` argument is accepted by all three sampling backends:
+The `ncores` argument is accepted by all four samplers, and by the optimizer, which runs its starts (`nstarts`) in parallel:
 
 ```python
 >>> fit.run(method='nautilus', ncores=4)
 >>> fit.run(method='dynesty', ncores=4, nlive=500)
 >>> fit.run(method='pocomc', ncores=4)
+>>> fit.run(method='emcee', ncores=4)
+>>> fit.run(method='optimizer', ncores=4, nstarts=8)
 ```
 
 Alternatively, you can pass a pre-built pool object via the `pool` argument. An integer value for `pool` is treated identically to `ncores`:
@@ -64,7 +66,7 @@ If `mpi4py` is not installed but the process is launched under an MPI environmen
 
 ### Sampler compatibility
 
-While all three backends support MPI, `nautilus` is the recommended choice for distributed runs. Dynesty's sequential point proposal does not benefit as much from MPI parallelization, and a warning is printed when this combination is detected:
+While all four samplers support MPI, `nautilus` is the recommended choice for distributed runs. Dynesty's sequential point proposal does not benefit as much from MPI parallelization, and a warning is printed when this combination is detected:
 
 ```
 Dynesty might not benefit from MPI parallelization due to its sequential

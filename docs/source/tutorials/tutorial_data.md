@@ -134,17 +134,17 @@ The user should ensure that the exposure and response maps are compatible with t
 **``socca``** provides the option to perform a cutout operation on the input image, allowing the user to run the model inference on a smaller region of interest. This can be done after the `Image` instance has been created, using the `cutout` method:
 
 ```python
->>> img.cutout(center=(150, 150), csize=100)
+>>> img.cutout(center=(150.10, 2.20), csize=100)
 ```
-or during initialization using the `cutout` argument:
+or during initialization using the `center` and `csize` arguments:
 
 ```python
 >>> img = Image(
 ...     img="path/to/your/image.fits",
 ...     noise=noise,
-...     center=(150, 150), 
+...     center=(150.10, 2.20),
 ...     csize=100
 ... )
 ```
 
-Here, `center` specifies the center of the cutout region (in WCS coordinates) and can be provided as a tuple of pixel coordinates or as a [`SkyCoord` object](https://docs.astropy.org/en/stable/api/astropy.coordinates.SkyCoord.html). Instead, `csize` defines the size of the cutout (in pixels or angular units). The cutout operation will update the image data, WCS information, PSF, mask, exposure, and response maps accordingly. All the required operations are handled internally by **``socca``**, relying on the [`Cutout2D` method](https://docs.astropy.org/en/stable/api/astropy.nddata.Cutout2D.html) from [Astropy](https://www.astropy.org).
+Here, `center` specifies the center of the cutout region and can be provided as a tuple of (RA, Dec) coordinates in degrees or as a [`SkyCoord` object](https://docs.astropy.org/en/stable/api/astropy.coordinates.SkyCoord.html). Instead, `csize` defines the size of the cutout (in pixels or angular units). The cutout operation will update the image data, WCS information, PSF, mask, exposure, and response maps accordingly. All the required operations are handled internally by **``socca``**, relying on the [`Cutout2D` method](https://docs.astropy.org/en/stable/api/astropy.nddata.Cutout2D.html) from [Astropy](https://www.astropy.org).

@@ -67,6 +67,8 @@ By default, the background component is not included in the output. To include i
 Clearly, since any **``socca``** composite model is a linear combination of multiple components, the resulting model image is equivalent to the sum of the individual component images (after convolution with the PSF, if requested):
 
 ```python
+>>> from socca.models import Exponential
+>>>
 >>> # Create individual components
 >>> comp1 = Sersic()
 >>> comp1.xc, comp1.yc = 0.00, 0.00

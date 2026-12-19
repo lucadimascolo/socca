@@ -41,11 +41,13 @@ We are now ready to load the image (and let **``socca``** handle much of the ass
 
 ```python
 >>> img = socca.data.Image(img='tutorial_mock.fits', noise=noise)
-Using MAD for estimating noise level
-- noise level: 4.47E-02
 ```
 
-As mentioned above, **``socca``** uses the image itself to estimate the noise properties, measuring a root-mean-square noise level of 4.47×10<sup>-2</sup> (in image units).
+The mock image was convolved with a point-spread function (PSF), which we provide as well, so that the model is convolved with it before being compared with the data:
+
+```python
+>>> img.addpsf('tutorial_psf.fits')
+```
 
 ## Defining a model
 
@@ -178,11 +180,15 @@ We are now ready to run the inference step. We first initialise the fitter and t
 
 ```python
 >>> fit = socca.fitter(mod=mod, img=img)
+Using MAD for estimating noise level
+- noise level: 4.47E-02 [image units]
 >>> fit.run()
 Starting the nautilus sampler...
 Finished  | 64     | 1        | 4        | 92800    | N/A    | 10082 | +29283.29 
 Elapsed time: 3.28 m
 ```
+
+When the fitter is created, **``socca``** uses the image itself to estimate the noise properties, as mentioned above, measuring a root-mean-square noise level of 4.47×10<sup>-2</sup> (in image units).
 
 By default, **``socca``** uses the [`nautilus`](https://github.com/johannesulf/nautilus) nested sampling library. Additional options are available and fully integrated, including [`dynesty`](https://github.com/joshspeagle/dynesty) and [`pocomc`](https://github.com/minaskar/pocomc).
 
@@ -194,13 +200,13 @@ In principle, it is possible to use the No-U-Turn sampler from `numpyro`. This o
 ```
 
 ### Checkpointing
-All the sampling algorithms in **``socca``** support saving the sampler state synchronously while running the inference (in the case of `nautilus`) or at regular intervals (`dynesty`,`pocomc`). This allows resuming the sampling from the last saved state in case of interruptions. To enable checkpointing, simply pass the `checkpoint` argument when calling the `run()` method:
+All the sampling algorithms in **``socca``** support saving the sampler state while running the inference, either at every step (`nautilus`, `emcee`) or at regular intervals (`dynesty`, `pocomc`). This allows resuming the sampling from the last saved state in case of interruptions. To enable checkpointing, simply pass the `checkpoint` argument when calling the `run()` method:
 
 ```python
 >>> fit.run(checkpoint='tutorial_fit_checkpoint')
 ```
 
-For `nautilus` and `dynesty`, this will let the samplers save their state synchronously into an HDF5 file named `tutorial_fit_checkpoint.hdf5` in the current working directory. In the case of `pocomc`, the sampler state is saved to a directory named `tutorial_fit_checkpoint_pocomc_dump` at regular intervals (by default, every 10 iterations).
+For `nautilus` and `emcee`, this will let the samplers save their state into an HDF5 file named `tutorial_fit_checkpoint.hdf5` in the current working directory. `dynesty` saves its state to a file with the same name every 60 seconds (its `checkpoint_every` default). In the case of `pocomc`, the sampler state is saved to a directory named `tutorial_fit_checkpoint_pocomc_dump` at regular intervals (by default, every 10 iterations).
 
 ```{note}
 By default, the sampler is set to resume from the last saved state if a valid checkpoint file matching the provided name is found. With `resume=False`, an existing checkpoint raises an error instead of being overwritten: delete it or pass another name to start again.
@@ -241,7 +247,7 @@ The results are dumped into a `pickle` file (via `dill`), in order to de-seriali
 ```
 
 ```{note}
-By default, **``socca``** uses the best-fit parameters (i.e. those maximizing the posterior probability) to generate the model image shown in the comparison plot. In the case of strong parameter degeneracies, it is however more appropriate to consider the model obtained by marginalizing over the individual models generated for each sample in the posterior distribution. This can be achieved by passing the `usebest=False` argument to `fit.plot.comparison()`. Please note that, since this involves generating a model image for each of `nsamples` (default: 100) draws from the posterior distribution, such an option is more computationally expensive than using the best-fit parameters.
+By default, **``socca``** uses the best-fit parameters (i.e. the weighted medians of the posterior samples) to generate the model image shown in the comparison plot. In the case of strong parameter degeneracies, it is however more appropriate to consider the model obtained by marginalizing over the individual models generated for each sample in the posterior distribution. This can be achieved by passing the `usebest=False` argument to `fit.plot.comparison()`. Please note that, since this involves generating a model image for each of `nsamples` (default: 100) draws from the posterior distribution, such an option is more computationally expensive than using the best-fit parameters.
 ```
 
 Additionally, it is possible to generate a corner plot of the posterior distributions of all free parameters simply by calling:

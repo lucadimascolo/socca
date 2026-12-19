@@ -21,7 +21,7 @@ PolyExpoRefact
 ModExponential
 
 Filaments
-============
+=========
 SimpleBridge
 MesaBridge
 
@@ -228,12 +228,12 @@ The `TopHat` class implements a uniform (boxcar) surface brightness profile with
 
 $$
 I(r) = \begin{cases}
-1 & \text{if } |r| < r_c \\
+I_c & \text{if } |r| < r_c \\
 0 & \text{otherwise}
 \end{cases}
 $$
 
-This profile is useful for modeling flat-topped emission regions or as a simple masking function. Note that unlike other radial profiles, the `TopHat` does not have an amplitude parameter — it simply returns unity within the cutoff radius.
+This profile is useful for modeling flat-topped emission regions, with a uniform surface brightness $I_c$ within the cutoff radius.
 
 ```python
 >>> from socca.models import TopHat
@@ -498,11 +498,11 @@ In case none of the built-in `Profile` subclasses adequately describe the desire
 >>> from socca.models import CustomProfile
 >>>
 >>> def custom_profile(r,scale):
->>>     return scale * jp.exp(-r)
+...     return scale * jp.exp(-r)
 >>>
 >>> parameters = [{'name':'scale',
->>>                'unit':'image',
->>>                'description':'Scaling factor'}]
+...                'unit':'image',
+...                'description':'Scaling factor'}]
 >>>
 >>> comp = CustomProfile(parameters=parameters, profile=custom_profile)
 >>> comp.parameters()
