@@ -3885,6 +3885,13 @@ class TestCore:
             smo, prof.getmap(img, convolve=True), atol=1e-12
         )
 
+    def test_raw_map_sampled(self):
+        """The raw map of a model samples the centre, as the component's."""
+        img = self._image(1, 0.0)
+        prof = models.Sersic(xc=150.0, yc=2.0, re=2e-4, Ie=1.0, ns=4.0)
+        raw = np.asarray(models.Model(prof).getmap(img))
+        np.testing.assert_allclose(raw, prof.getmap(img), atol=1e-12)
+
     def test_free_cbox_warns(self):
         """A cusp with a free cbox has no core term, and says so."""
         prof = models.Sersic(xc=150.0, yc=2.0, re=2e-4, Ie=1.0)

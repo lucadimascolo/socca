@@ -931,11 +931,20 @@ class fitter:
                     )
 
         self._checkmodel()
+        im = self.img if img is None else img
+        names = [what] if isinstance(what, str) else what
+        raw = (
+            any(w.lower() in ["raw", "all"] for w in names)
+            and im.psf is not None
+            and any(getattr(c, "_core", False) for c in self.mod.components)
+        )
 
         def gm(pp):
-            return self.mod._getmodel(
-                self.img if img is None else img, pp, doresp, doexp, component
-            )
+            args = (im, pp, doresp, doexp)
+            mraw, msmo, mbkg, mneg = self.mod._getmodel(*args, component)
+            if raw:  # cusps sampled, without the core term
+                mraw = self.mod._getmodel(*args, component, core=False)[0]
+            return mraw, msmo, mbkg, mneg
 
         if self.method == "optimizer":
             mraw, msmo, mbkg, _ = gm(self.results.parameters)

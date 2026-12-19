@@ -2074,6 +2074,28 @@ class TestMarginalModel:
         with pytest.raises(ValueError, match="nsamples is 0"):
             fit.getmodel(usebest=False, nsamples=0)
 
+    def test_raw_cusp_sampled(self, simple_hdu, gaussian_psf):
+        """The raw model of a cusp is sampled; the convolved has the core."""
+        img = data.Image(simple_hdu, noise=noise.Normal(sigma=0.1))
+        img.addpsf(gaussian_psf)
+        xc, yc = simple_hdu.header["CRVAL1"], simple_hdu.header["CRVAL2"]
+        sersic = models.Sersic(
+            xc=priors.uniform(xc - 0.01, xc + 0.01),
+            yc=yc,
+            re=0.005,
+            Ie=1.0,
+            ns=4.0,
+        )
+        fit = fitting.fitter(img=img, mod=models.Model(sersic))
+        fit.method = "nautilus"
+        fit.samples, fit.weights = np.full((10, 1), xc), np.ones(10) / 10
+        raw, smo = fit.getmodel(what=["raw", "smo"])
+        fixed = models.Sersic(xc=xc, yc=yc, re=0.005, Ie=1.0, ns=4.0)
+        np.testing.assert_allclose(raw, fixed.getmap(img), atol=1e-12)
+        np.testing.assert_allclose(
+            smo, fixed.getmap(img, convolve=True), atol=1e-12
+        )
+
 
 class TestAliasing:
     """After a fit, the model grid is checked for aliasing."""

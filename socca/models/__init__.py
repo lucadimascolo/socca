@@ -830,7 +830,7 @@ class Model:
                 )
 
         mraw, msmo, mbkg, _ = self._getmodel(
-            img, [], doresp=False, doexp=False
+            img, [], doresp=False, doexp=False, core=bool(convolve)
         )
 
         if not addbackground:
@@ -1079,8 +1079,16 @@ class Model:
         self._sync()
         return self._getmodel(img, pp, doresp, doexp, component)
 
-    def _getmodel(self, img, pp, doresp=False, doexp=False, component=None):
-        """Compute the model images; the tables must already be synced."""
+    def _getmodel(
+        self, img, pp, doresp=False, doexp=False, component=None, core=True
+    ):
+        """
+        Compute the model images; the tables must already be synced.
+
+        With core=False, cusps are sampled without the core term, as in
+        the raw maps returned to the user; the raw map of core=True is
+        the one whose convolution is the smoothed map.
+        """
         pars = {}
         for ki, key in enumerate(self.params):
             if isinstance(
@@ -1117,12 +1125,13 @@ class Model:
         for nc in comp_:
             comp = self.components[nc]
             kwarg = comp._build_kwargs(pars, self._prefix[nc])
-            core = (
-                isinstance(comp, Profile)
+            hold = (
+                core
+                and isinstance(comp, Profile)
                 and comp._core
                 and img.psf is not None
             )
-            if core:
+            if hold:
                 mone = comp._evaluate(img, core=True, **kwarg)
             else:
                 mone = comp._evaluate(img, **kwarg)
@@ -1130,7 +1139,7 @@ class Model:
             if self.positive[nc] and self.type[nc] != "Point":
                 mneg = jp.where(mone < 0.00, 1.00, mneg)
 
-            if core:
+            if hold:
                 spec = comp._core_fft(img, **kwarg)
                 mpts += spec * response(kwarg) if doresp else spec
                 haspts = True
