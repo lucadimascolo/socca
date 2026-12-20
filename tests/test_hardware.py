@@ -69,7 +69,10 @@ def test_core_slices(n):
     cores = {_siblings(c) for c in cpus}
     if n > len(cores):
         assert all(len(s) == 1 for s in slices)
-        assert [s.pop() for s in slices[: len(cpus)]] == cpu_order()
+        order = cpu_order()
+        assert [s.pop() for s in slices] == [
+            order[i % len(order)] for i in range(n)
+        ]
         return
     assert set().union(*slices) == cpus
     assert sum(map(len, slices)) == len(cpus)
