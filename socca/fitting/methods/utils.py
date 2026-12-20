@@ -159,10 +159,8 @@ def weighted_quantile(a, quantiles, weights, axis=0):
     Equivalent to ``np.quantile(a, quantiles, axis=axis,
     method="inverted_cdf", weights=weights)``. NumPy only gained a
     `weights` keyword for `quantile`/`percentile` in
-    2.0, and 2.0 is also the last release to still support Python 3.9 --
-    since socca supports Python 3.9+ without pinning a NumPy floor, the
-    installed NumPy on 3.9 can be older than 2.0 and lack `weights`
-    entirely. This reimplements NumPy's weighted `inverted_cdf` algorithm
+    2.0, and socca does not pin a NumPy floor, so the installed NumPy
+    can be older than 2.0 and lack `weights` entirely. This reimplements NumPy's weighted `inverted_cdf` algorithm
     (sort along `axis`, build the normalized weighted CDF, then
     `searchsorted` each quantile into it) so socca doesn't depend on
     NumPy>=2.0.
