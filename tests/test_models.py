@@ -930,6 +930,7 @@ class TestgNFW:
 class TestSelfSimilar:
     """Tests for the SelfSimilar profile."""
 
+    @pytest.mark.slow
     def test_table_range(self):
         """Fixed z of any kind extend the table; beyond it the map is NaN."""
         pars = dict(
@@ -1003,6 +1004,7 @@ class TestSelfSimilar:
         with pytest.raises(ValueError, match="Unknown flavor"):
             models.SelfSimilar("A10", "ncc")
 
+    @pytest.mark.slow
     def test_family_alone(self):
         """A family without a flavor takes its first one, if not the default."""
         for family, entry in models.config.SelfSimilar.families.items():
@@ -1019,6 +1021,7 @@ class TestSelfSimilar:
         for family, entry in models.config.SelfSimilar.families.items():
             assert f"{family}  {entry['reference']}" in out
 
+    @pytest.mark.slow
     def test_cosmology(self, img):
         """The cosmology is the model's; a fitter notices a change."""
         import socca
@@ -1049,6 +1052,7 @@ class TestSelfSimilar:
             assert other.cosmo.H0.value == 67.0
             np.testing.assert_array_equal(other.profile(r, **pars), out)
 
+    @pytest.mark.slow
     def test_ellipsoid(self, img, monkeypatch):
         """A spherical Ellipsoid integrates its 3D pressure to the same y."""
         monkeypatch.setattr(models.config.Profile, "core", 0.0)
@@ -1326,6 +1330,7 @@ class TestDisk:
         for a, b in zip(jax.tree.leaves(got), jax.tree.leaves(ref)):
             np.testing.assert_allclose(a, b, rtol=1e-12, atol=1e-14)
 
+    @pytest.mark.slow
     def test_disk_gradients(self, simple_hdu):
         """Disk gradients match finite differences."""
         img = data.Image(simple_hdu)
@@ -3038,6 +3043,7 @@ class TestWrappedProfiles:
         ref = self._los(ell, img, 150.0)
         np.testing.assert_allclose(ell.getmap(img), ref, rtol=1e-5)
 
+    @pytest.mark.slow
     def test_ellipsoid_compact_gradients(self, simple_wcs_header):
         """A compact source in a large image keeps finite gradients."""
         img = self._small(simple_wcs_header, n=64)
@@ -3852,6 +3858,7 @@ class TestCore:
         return img
 
     @pytest.mark.parametrize("rot", [0.0, 30.0])
+    @pytest.mark.slow
     def test_matches_fine_grid(self, rot, monkeypatch):
         """At subgrid 1 the core term is closer to a fine grid than sampling."""
         sersic = models.Sersic(

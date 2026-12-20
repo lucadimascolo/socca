@@ -98,9 +98,13 @@ python_functions = ["test_*"]
 addopts = [
     "-v",
     "--tb=short",
+    "-m",
+    "not slow",
 ]
 markers = [
-    "slow: marks tests as slow (run with: pytest -m slow)",
+    "slow: slow tests, skipped by default (pytest -m slow runs them, pytest -m '' runs all)",
+    "mpi: runs under mpiexec (skipped without mpiexec and mpi4py)",
+    "gpu: runs on the GPU (skipped without one)",
 ]
 filterwarnings = [
     "ignore::DeprecationWarning",

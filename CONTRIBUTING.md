@@ -11,6 +11,9 @@ Thanks for your interest in contributing to `socca`! This is an open-source libr
 - **Keep it clear 📝**
 Please keep changes focused and well-documented, making sure to use clear commit messages. Once you are ready to submit your changes, please open a pull request against the `main` branch, providing a clear description of the changes you are proposing.
 
+- **Run the tests 🧪**
+Install the test dependencies with `pip install -e .[test]` and run `pytest`: this skips the tests marked `slow` (sampler runs, process pools, MPI and GPU). Run them with `pytest -m slow`, or the whole suite, as the CI does, with `pytest -m ""`. The `mpi` and `gpu` tests are skipped without `mpiexec` and `mpi4py`, or without a GPU.
+
 - **Did you find a bug? 🐛**
 If you encounter a bug while using `socca`, please open an issue on the [GitHub issue tracker](https://github.com/lucadimascolo/socca/issues). Be sure to include a clear description of the problem, steps to reproduce it, and any relevant error messages or logs.
 

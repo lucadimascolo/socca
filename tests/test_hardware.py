@@ -103,6 +103,7 @@ def test_clear_error_without_affinity_calls(monkeypatch, func):
 
 
 @linux
+@pytest.mark.slow
 def test_pin_lowers_larger_thread_pools():
     """pin() leaves no BLAS pool with more threads than its CPUs."""
     pytest.importorskip("threadpoolctl")
@@ -126,6 +127,7 @@ def test_pin_lowers_larger_thread_pools():
 
 
 @linux
+@pytest.mark.slow
 def test_pool_pins_every_thread_of_each_worker():
     """All threads of each worker run on its own share of the cores."""
     if len(os.sched_getaffinity(0)) < 2:
@@ -149,6 +151,7 @@ def test_pool_pins_every_thread_of_each_worker():
 
 
 @linux
+@pytest.mark.slow
 def test_pool_with_more_workers_than_cpus(monkeypatch):
     """With fewer CPUs than workers, workers share them and still run."""
     cpu = cpu_order()[0]
@@ -167,10 +170,17 @@ MPIEXEC = shutil.which(
         [os.path.dirname(sys.executable), os.environ.get("PATH", "")]
     ),
 )
-mpi = pytest.mark.skipif(
+_no_mpi = pytest.mark.skipif(
     MPIEXEC is None or importlib.util.find_spec("mpi4py") is None,
     reason="mpiexec or mpi4py is not available",
 )
+
+
+def mpi(test):
+    """Mark a test run under mpiexec: slow, and skipped without MPI."""
+    return pytest.mark.slow(pytest.mark.mpi(_no_mpi(test)))
+
+
 # each rank prints its CPUs as launched, then once socca is imported
 _RANKS = (
     "import os\n"

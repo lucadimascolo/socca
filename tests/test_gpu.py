@@ -12,6 +12,8 @@ from astropy.io import fits
 
 from socca import data, fitting, models, noise, priors
 
+pytestmark = [pytest.mark.gpu, pytest.mark.slow]
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # conftest.py sets JAX_PLATFORMS=cpu for this process; these runs choose
 GPU_ENV = {k: v for k, v in os.environ.items() if k != "JAX_PLATFORMS"}
@@ -168,6 +170,7 @@ def test_vectorized_fit(gpus):
     assert shape[1] == 6 and np.isfinite(logz)
 
 
+@pytest.mark.mpi
 class TestMPI:
     """Under mpiexec, each rank gets its own GPU, or the run is refused."""
 

@@ -1081,7 +1081,11 @@ class TestResume:
             check_resume("ckpt", lambda p: p[3], points, saved)
 
     @pytest.mark.parametrize(
-        "change, ncores", [({"scale": 2.0}, None), ({"width": 0.02}, 2)]
+        "change, ncores",
+        [
+            ({"scale": 2.0}, None),
+            pytest.param({"width": 0.02}, 2, marks=pytest.mark.slow),
+        ],
     )
     def test_dynesty(self, simple_hdu, tmp_path, change, ncores):
         """A dynesty run resumes the same model and refuses a changed one."""
@@ -1142,6 +1146,7 @@ class TestResume:
             assert func.__closure__[0].cell_contents is fit
 
     @pytest.mark.parametrize("first, then", [(2, None), (None, 2)])
+    @pytest.mark.slow
     def test_dynesty_pool_switch(self, simple_hdu, tmp_path, first, then):
         """A dynesty run resumes after switching between serial and a pool."""
         kwargs = self._dynesty(tmp_path)
@@ -1169,6 +1174,7 @@ class TestResume:
             _gaussian_fitter(simple_hdu, **change).run(nsteps=60, **kwargs)
 
     @pytest.mark.parametrize("change", [{"scale": 2.0}, {"shift": 0.001}])
+    @pytest.mark.slow
     def test_pocomc(self, simple_hdu, tmp_path, change):
         """A pocomc run resumes the same model and refuses a changed one."""
         kwargs = dict(
@@ -1240,7 +1246,11 @@ class TestResume:
         "method, kwargs",
         [
             ("emcee", dict(nwalkers=8, nsteps=5, progress=False)),
-            ("pocomc", dict(nlive=50, n_total=100, n_evidence=100)),
+            pytest.param(
+                "pocomc",
+                dict(nlive=50, n_total=100, n_evidence=100),
+                marks=pytest.mark.slow,
+            ),
         ],
     )
     @pytest.mark.parametrize("path", [str, Path, os.fsencode])
@@ -1257,6 +1267,7 @@ class TestResume:
             _gaussian_fitter(simple_hdu).run(resume=False, **kwargs)
         assert sorted(tmp_path.rglob("*")) == files
 
+    @pytest.mark.slow
     def test_pocomc_output_dir(self, simple_hdu, tmp_path, monkeypatch):
         """A resumed pocomc run writes to the current checkpoint."""
         kwargs = dict(method="pocomc", nlive=50, n_total=100, n_evidence=100)
@@ -1273,6 +1284,7 @@ class TestResume:
         assert not (tmp_path / "other" / "c_pocomc_dump").exists()
         assert (tmp_path / "c_pocomc_dump" / "pmc_final.state").exists()
 
+    @pytest.mark.slow
     def test_pocomc_suffix(self, simple_hdu, tmp_path):
         """Only trailing extensions are taken off a pocomc checkpoint."""
         (tmp_path / "a.h5dir").mkdir()
@@ -1286,6 +1298,7 @@ class TestResume:
         assert (tmp_path / "a.h5dir" / "r_pocomc_dump").is_dir()
 
 
+@pytest.mark.slow
 class TestPocoMC:
     """pocomc results."""
 
@@ -1394,7 +1407,9 @@ class TestKeywords:
         )
         assert ("Status" in capsys.readouterr().out) == verbose
 
-    @pytest.mark.parametrize("n_like_max", [500, np.inf])
+    @pytest.mark.parametrize(
+        "n_like_max", [500, pytest.param(np.inf, marks=pytest.mark.slow)]
+    )
     def test_nautilus_warns_unconverged(self, simple_hdu, n_like_max):
         """A nautilus run stopped by n_like_max warns."""
         import warnings
@@ -1438,6 +1453,7 @@ class TestKeywords:
         assert not np.array_equal(samples[0], samples[2])
 
 
+@pytest.mark.slow
 class TestPools:
     """Runs with worker pools."""
 
@@ -1487,6 +1503,7 @@ class TestVectorize:
 
     @pytest.mark.parametrize("ncores", [None, 2])
     @pytest.mark.parametrize("method", ["nautilus", "pocomc"])
+    @pytest.mark.slow
     def test_runs_match(self, simple_fitter, method, ncores):
         """Seeded runs give the same samples with and without vectorize."""
         kwargs = dict(
@@ -1506,7 +1523,9 @@ class TestVectorize:
         np.testing.assert_array_equal(samples[0], samples[1])
         assert not MultiPool._open
 
-    @pytest.mark.parametrize("ncores", [None, 2])
+    @pytest.mark.parametrize(
+        "ncores", [None, pytest.param(2, marks=pytest.mark.slow)]
+    )
     def test_emcee(self, simple_fitter, ncores):
         """Vectorized emcee stores the per-point log-posterior."""
         fit = simple_fitter
@@ -1522,6 +1541,7 @@ class TestVectorize:
         lp = [float(fit._log_prior(p) + fit._log_likelihood(p)) for p in chain]
         np.testing.assert_allclose(fit.sampler.get_log_prob(flat=True), lp)
 
+    @pytest.mark.slow
     def test_nautilus_getzprior_small_batch(self, simple_fitter):
         """Vectorized nautilus runs with getzprior and n_batch < ncores."""
         simple_fitter.run(
@@ -1536,6 +1556,7 @@ class TestVectorize:
         )
         assert np.isfinite(simple_fitter.logz_prior)
 
+    @pytest.mark.slow
     def test_pocomc_checkpoint_ncores(self, simple_fitter, tmp_path):
         """Vectorized pocomc with ncores saves and resumes its state."""
         kwargs = dict(

@@ -62,6 +62,7 @@ class TestMultiPool:
     @pytest.mark.skipif(
         not hasattr(os, "sched_setaffinity"), reason="reads /proc (Linux)"
     )
+    @pytest.mark.slow
     def test_workers_start_together_with_a_large_likelihood(self):
         """A large likelihood does not make the workers start in turn.
 
@@ -113,6 +114,7 @@ class TestMultiPool:
             MultiPool(2, self._square)
         assert made and not os.path.exists(made[0])
 
+    @pytest.mark.slow
     def test_map_returns_correct_values(self):
         """Test that map evaluates the function correctly."""
         pool = MultiPool(2, self._square)
@@ -122,6 +124,7 @@ class TestMultiPool:
         np.testing.assert_allclose(results, expected)
         pool.close()
 
+    @pytest.mark.slow
     def test_map_with_many_items(self):
         """Test map with more items than workers."""
         pool = MultiPool(2, self._square)
@@ -131,6 +134,7 @@ class TestMultiPool:
         np.testing.assert_allclose(results, expected)
         pool.close()
 
+    @pytest.mark.slow
     def test_map_transform(self):
         """The prior transform is pre-loaded and called through its tag."""
         pool = MultiPool(2, self._square, transform=jp.negative)
@@ -141,6 +145,7 @@ class TestMultiPool:
         assert pool.likelihood(3.0) == 9.0
         pool.close()
 
+    @pytest.mark.slow
     def test_close_pools_keeps_older_pools(self):
         """Only pools opened after the given count are killed."""
         older = MultiPool(2, self._square)
@@ -393,6 +398,7 @@ class TestSamplerPoolValidation:
         assert get_pool({"ncores": ncores}) == (None, None)
         assert get_pool({"pool": 3}) == (None, 3)
 
+    @pytest.mark.slow
     def test_optimizer_starts_in_parallel(self, simple_fitter):
         """The starts on ncores processes match the serial ones."""
         kwargs = dict(method="optimizer", nstarts=3, seed=1)
@@ -704,6 +710,7 @@ print(f"RESULT {MPI_RANK} returned", flush=True)
 """
 
 
+@pytest.mark.slow
 def test_serial_import_leaves_mpi_alone():
     """Without a launcher, importing socca does not initialise MPI."""
     from socca.hardware import _MPI_ENV_VARS
@@ -732,6 +739,8 @@ def test_serial_import_leaves_mpi_alone():
     importlib.util.find_spec("mpi4py") is None,
     reason="mpi4py is not installed",
 )
+@pytest.mark.slow
+@pytest.mark.mpi
 class TestMPIRun:
     """Runs under mpiexec finish, or fail on every rank, without hanging."""
 
