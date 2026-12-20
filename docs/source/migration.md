@@ -1,6 +1,11 @@
 # Migration notes
 
-Some model conventions changed after **``socca``** 1.4.0. Models and fits saved with 1.4.0 or earlier cannot be loaded by this version: re-run the fit, or load them with 1.4.0 (`pip install socca==1.4.0`). To reuse parameter values from an earlier fit, convert them as below.
+Some model conventions changed in **``socca``** 2.0. Models and fits saved with 1.4.0 or earlier cannot be loaded by this version: re-run the fit, or load them with 1.4.0 (`pip install socca==1.4.0`). To reuse parameter values from an earlier fit, convert them as below.
+
+## Installation
+
+- **``socca``** requires Python 3.10 or later, and JAX 0.5.0 or later.
+- The `cuda` extra was removed: `pip install socca[cuda]` installs no GPU support. Install the JAX wheel matching your CUDA version instead, as described in the GPU section of the [installation page](./installation.md).
 
 ## `Disk`: radial amplitude
 
@@ -67,7 +72,7 @@ The sub-profiles are now evaluated on absolute distances from the bridge axes, s
 - `nautilus` warns when it stops at `n_like_max` or `timeout` before converging.
 - `pinits='random'` in the optimizer draws from `seed` instead of NumPy's global random state.
 - The bundled gNFW emulator is retrained (on the fixed quadrature, about 25 times more accurate) and stored as plain weights (`gnfw.npz`) that load without `flax`; custom checkpoints of the old emulator (7 inputs) no longer load.
-- `Sersic`, `Exponential`, `gNFW` and `SelfSimilar` with `cbox` fixed at 0, on an image with a PSF, add the excess of their centre over its value 2 pixels out in Fourier space, instead of sampling it: maps of cuspy profiles change near the centre, by up to tens of % of the peak at subgrid 1. After a fit, a warning says if the model changes by more than $\chi^2 = 1$ with one more sub-pixel.
+- `Sersic`, `Exponential`, `gNFW` and `SelfSimilar` with `cbox` fixed at 0, on an image with a PSF, add the excess of their centre over its value 2 pixels out in Fourier space, instead of sampling it: maps of cuspy profiles change near the centre, by up to tens of % of the peak at subgrid 1. After a fit, a warning says if the model changes by more than $\chi^2 = 1$ with one more sub-pixel. The raw maps (`getmap(convolve=False)`, `getmodel(what="raw")`) sample the centre, without the core term.
 - `getmodel(usebest=False)` (and `plot.comparison(usebest=False)`) takes the median of the models of `nsamples=100` posterior draws, not of every sample.
 - A `Disk` drops the `e` and `cbox` of its radial profile, which it never used. Its `losdepth` must be finite, and `losbins` must be an integer of at least 2.
 - `Disk.getgrid` takes the line-of-sight nodes `z` instead of `losdepth` and `losbins`, and `Ellipsoid.getgrid` returns the line-of-sight geometry `(rmin, a)`.
